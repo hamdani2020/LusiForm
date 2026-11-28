@@ -108,7 +108,7 @@ function Field({
             *
           </span>
         ) : null}
-        {required ? <span className="sr-only"> (required)</span> : null}
+        {required ? <span className="sr-only">, required</span> : null}
       </label>
       {children(describedBy || undefined)}
       {error ? (
@@ -568,7 +568,7 @@ function IntakeForm({ me, onSignOut, project, draft }: FormProps) {
                 <span aria-hidden="true" className="ml-0.5 text-destructive">
                   *
                 </span>
-                <span className="sr-only"> (required)</span>
+                <span className="sr-only">, required</span>
               </span>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {enumValues("data_sensitivity").map((v) => (

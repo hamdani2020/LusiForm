@@ -326,3 +326,96 @@ describe("roles", () => {
     expect(screen.getByText(/Only consultants can edit the intake/)).toBeInTheDocument();
   });
 });
+
+describe("accessibility", () => {
+  it("gives every control on the form an accessible name", async () => {
+    await openIntake();
+    const form = screen.getByRole("form", { name: "Intake" });
+    const controls = form.querySelectorAll("input, select, textarea");
+    expect(controls.length).toBeGreaterThanOrEqual(9); // 3 radios + 6 other fields + region
+    for (const control of controls) {
+      const name = control.id
+        ? (document.querySelector(`label[for="${control.id}"]`)?.textContent ?? "")
+        : (control.closest("label")?.textContent ?? "");
+      expect(name.trim(), control.outerHTML.slice(0, 80)).not.toBe("");
+    }
+    // The radio group is named as a group, and required fields say so to screen readers.
+    expect(screen.getByRole("radiogroup", { name: /Data sensitivity/ })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Expected users/)).toHaveAccessibleName("Expected users, required");
+  });
+
+  it("uses no positive tabindex, so tab order follows the page", async () => {
+    await openIntake();
+    expect(document.querySelectorAll("[tabindex]:not([tabindex='0']):not([tabindex='-1'])")).toHaveLength(0);
+  });
+
+  it("announces an error as an alert and ties it to its field", async () => {
+    await openIntake();
+    const input = screen.getByLabelText(/Expected users/);
+    await userEvent.type(input, "0");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/^Expected users: enter a whole number from 1 to 1,000,000\.$/);
+    expect(input).toHaveAccessibleDescription(expect.stringContaining("Expected users: enter"));
+    // Fixing the value removes the alert and the invalid state.
+    await userEvent.clear(input);
+    await userEvent.type(input, "10");
+    await waitFor(() => expect(input).not.toHaveAttribute("aria-invalid", "true"));
+    expect(screen.queryByText(/Expected users: enter/)).not.toBeInTheDocument();
+  });
+
+  it("announces save status politely", async () => {
+    await openIntake();
+    const status = screen.getByTestId("save-status");
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("lets the whole intake be completed and submitted with the keyboard", async () => {
+    const { calls } = await openIntake();
+    const user = userEvent.setup();
+    screen.getByLabelText(/Workload type/).focus();
+
+    // Selects have no keyboard emulation in jsdom, so those two use selectOptions; every
+    // other step is a key press, and focus must land on the next control each time.
+    await user.selectOptions(screen.getByLabelText(/Workload type/), "internal_tool");
+    await user.tab(); // region is read-only and still reachable
+    expect(screen.getByLabelText("Primary AWS region")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByLabelText(/Expected users/)).toHaveFocus();
+    await user.keyboard("1200");
+    await user.tab();
+    expect(screen.getByLabelText(/Requests per day/)).toHaveFocus();
+    await user.keyboard("50000");
+    await user.tab();
+    expect(screen.getByLabelText(/Peak traffic multiplier/)).toHaveFocus();
+    await user.keyboard("2.5");
+    await user.tab();
+    expect(screen.getByLabelText(/Availability target/)).toHaveFocus();
+    await user.selectOptions(screen.getByLabelText(/Availability target/), "99.5");
+    await user.tab();
+    expect(screen.getAllByRole("radio")[0]).toHaveFocus();
+    await user.keyboard("[ArrowDown]"); // Internal
+    await user.keyboard("[Space]");
+    expect(screen.getByRole("radio", { name: "Internal" })).toBeChecked();
+    await user.tab();
+    expect(screen.getByLabelText(/Monthly budget ceiling/)).toHaveFocus();
+    await user.keyboard("450");
+    await user.tab();
+    expect(screen.getByLabelText("Notes")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Hide assistant" })).toHaveFocus(); // optional panel
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Save draft" })).toHaveFocus();
+    await user.tab();
+    const create = createButton();
+    expect(create).toHaveFocus();
+    expect(create).toBeEnabled();
+    await user.keyboard("[Enter]");
+
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.init?.method === "POST" && c.url.endsWith(`/api/projects/${PID}/versions`)),
+      ).toBe(true),
+    );
+  });
+});

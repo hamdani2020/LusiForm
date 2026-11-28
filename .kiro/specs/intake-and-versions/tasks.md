@@ -166,21 +166,21 @@ Superseded screens (safe to delete in Stitch during cleanup):
       version, compare two versions with a diff table, and the immutability note.
     - _Requirements: 6.1, 6.2, 6.3, 6.4_
 
-- [ ] 12. Web tests and accessibility
-  - [ ] 12.1 Write web tests
+- [x] 12. Web tests and accessibility
+  - [x] 12.1 Write web tests
     - Required-field gating, autosave, suggestion accept and dismiss, empty state,
       filters, compare view.
     - _Requirements: 1.5, 2.5, 2.6, 3.4, 6.3_
-  - [ ] 12.2 Accessibility checks
+  - [x] 12.2 Accessibility checks
     - Labels on every field, errors announced and tied to fields, keyboard-only
       completion of the intake.
     - _Requirements: NFR 3_
 
-- [ ] 13. Final verification
-  - [ ] 13.1 Run the full suite
+- [x] 13. Final verification
+  - [x] 13.1 Run the full suite
     - API, web, migration, and isolation tests all pass; intake draft save and
       project list meet the 500 ms target at pilot-scale fixtures.
     - _Requirements: all, NFR 1_
-  - [ ] 13.2 Confirm the acceptance criteria
+  - [x] 13.2 Confirm the acceptance criteria
     - Walk requirements 1 to 8 and note which test or artifact proves each.
     - _Requirements: all_
