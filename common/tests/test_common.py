@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from lusiform_common import (
     BaseAppSettings,
@@ -93,3 +93,33 @@ def test_exception_text_is_not_a_bypass_for_top_level_keys(
 def test_bind_rejects_unknown_key() -> None:
     with pytest.raises(ValueError):
         bind_log_context(intake="x")
+
+
+SECRET_NOTE = "ZQX-private-customer-note"
+
+
+def test_notes_never_reach_log_output(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("api", "INFO")
+    get_logger().info(
+        "intake_saved",
+        notes=SECRET_NOTE,
+        intake={"region": "us-east-1", "notes": SECRET_NOTE},
+        draft={"fields": [{"Notes": SECRET_NOTE, "expected_users": 5}]},
+    )
+    out = capsys.readouterr().out
+    assert SECRET_NOTE not in out
+    assert json.loads(out.strip())["draft"]["fields"][0]["expected_users"] == 5
+
+
+def test_validation_error_text_does_not_echo_input(capsys: pytest.CaptureFixture[str]) -> None:
+    class Model(BaseModel):
+        notes: str = Field(max_length=5)
+
+    configure_logging("api", "INFO")
+    try:
+        Model(notes=SECRET_NOTE)
+    except ValidationError:
+        get_logger().error("bad_intake", exc_info=True)
+    out = capsys.readouterr().out
+    assert SECRET_NOTE not in out
+    assert "notes: string_too_long" in out

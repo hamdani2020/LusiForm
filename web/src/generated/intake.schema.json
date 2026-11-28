@@ -1,0 +1,102 @@
+{
+  "$defs": {
+    "AvailabilityTarget": {
+      "enum": [
+        "99.5",
+        "99.9"
+      ],
+      "title": "AvailabilityTarget",
+      "type": "string"
+    },
+    "DataSensitivity": {
+      "enum": [
+        "public",
+        "internal",
+        "confidential"
+      ],
+      "title": "DataSensitivity",
+      "type": "string"
+    },
+    "WorkloadType": {
+      "enum": [
+        "saas_web_app_api",
+        "customer_portal_spa_backend",
+        "internal_tool",
+        "mobile_app_backend"
+      ],
+      "title": "WorkloadType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Complete intake. Unknown fields are rejected.",
+  "properties": {
+    "availability_target": {
+      "$ref": "#/$defs/AvailabilityTarget"
+    },
+    "budget_ceiling_usd": {
+      "maximum": 1000000,
+      "minimum": 1,
+      "title": "Budget Ceiling Usd",
+      "type": "number"
+    },
+    "data_sensitivity": {
+      "$ref": "#/$defs/DataSensitivity"
+    },
+    "expected_users": {
+      "maximum": 1000000,
+      "minimum": 1,
+      "title": "Expected Users",
+      "type": "integer"
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "maxLength": 4000,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Notes"
+    },
+    "peak_multiplier": {
+      "maximum": 20.0,
+      "minimum": 1.0,
+      "title": "Peak Multiplier",
+      "type": "number"
+    },
+    "region": {
+      "enum": [
+        "us-east-1",
+        "us-west-2",
+        "eu-west-1"
+      ],
+      "title": "Region",
+      "type": "string"
+    },
+    "requests_per_day": {
+      "maximum": 1000000000,
+      "minimum": 0,
+      "title": "Requests Per Day",
+      "type": "integer"
+    },
+    "workload_type": {
+      "$ref": "#/$defs/WorkloadType"
+    }
+  },
+  "required": [
+    "workload_type",
+    "region",
+    "expected_users",
+    "requests_per_day",
+    "peak_multiplier",
+    "availability_target",
+    "data_sensitivity",
+    "budget_ceiling_usd"
+  ],
+  "title": "Intake",
+  "type": "object"
+}

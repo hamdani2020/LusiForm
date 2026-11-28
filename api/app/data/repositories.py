@@ -6,10 +6,14 @@ get repositories in the specs that use them.
 """
 
 import uuid
-from typing import Any
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.context import RequestContext
@@ -17,9 +21,11 @@ from app.data.audit_payload import sanitize
 from app.data.base import IdRepository, MutableRepository, OperatorRepository, TenantRepository
 from app.data.models import (
     AuditEvent,
+    IdempotencyKey,
     IntakeDraft,
     Partner,
     Project,
+    ProjectVersion,
     TemplateVersion,
     User,
     UserRole,
@@ -88,14 +94,60 @@ class UserRoleRepository(TenantRepository[UserRole]):
             raise NotFound
 
 
+@dataclass(frozen=True, slots=True)
+class ProjectSummary:
+    """A project and its highest version number (None when no version exists yet)."""
+
+    project: Project
+    current_version: int | None
+
+
 class ProjectRepository(MutableRepository[Project]):
     model = Project
 
-    def add(self, name: str) -> Project:
-        return self._add(name=name, created_by=self._ctx.user_id)
+    def add(self, name: str, *, customer_name: str = "", region: str = "us-east-1") -> Project:
+        # Defaults keep foundation callers working; the projects API (later task) always
+        # passes both and validates the region against the supported list.
+        return self._add(
+            name=name,
+            customer_name=customer_name,
+            region=region,
+            created_by=self._ctx.user_id,
+        )
 
     def rename(self, id: uuid.UUID, name: str) -> Project:  # noqa: A002
         return self._update(id, name=name)
+
+    def _summary_query(self) -> Select[Any]:
+        """Projects of the caller's partner with the highest version number (or NULL).
+
+        Both the projects and the version subquery are filtered by `partner_id`.
+        """
+        latest = (
+            select(ProjectVersion.project_id, func.max(ProjectVersion.number).label("number"))
+            .where(ProjectVersion.partner_id == self._ctx.partner_id)
+            .group_by(ProjectVersion.project_id)
+            .subquery()
+        )
+        return (
+            self._scoped()
+            .add_columns(latest.c.number)
+            .outerjoin(latest, latest.c.project_id == Project.id)
+        )
+
+    def list_summaries(self, *, created_by: uuid.UUID | None = None) -> list[ProjectSummary]:
+        """The partner's projects, newest activity first. `created_by` narrows to one owner."""
+        stmt = self._summary_query()
+        if created_by is not None:
+            stmt = stmt.where(Project.created_by == created_by)
+        stmt = stmt.order_by(Project.updated_at.desc(), Project.id)
+        return [ProjectSummary(p, n) for p, n in self._session.execute(stmt).all()]
+
+    def get_summary(self, id: uuid.UUID) -> ProjectSummary:  # noqa: A002
+        row = self._session.execute(self._summary_query().where(Project.id == id)).one_or_none()
+        if row is None:
+            raise NotFound
+        return ProjectSummary(row[0], row[1])
 
 
 class IntakeDraftRepository(MutableRepository[IntakeDraft]):
@@ -108,8 +160,7 @@ class IntakeDraftRepository(MutableRepository[IntakeDraft]):
             raise NotFound
         return row
 
-    def save(self, project_id: uuid.UUID, intake_json: dict[str, Any]) -> IntakeDraft:
-        """Create or replace the draft for a project owned by the caller's partner."""
+    def _require_project(self, project_id: uuid.UUID) -> None:
         owned = self._session.execute(
             select(Project.id).where(
                 Project.id == project_id, Project.partner_id == self._ctx.partner_id
@@ -117,11 +168,174 @@ class IntakeDraftRepository(MutableRepository[IntakeDraft]):
         ).scalar_one_or_none()
         if owned is None:
             raise NotFound  # another partner's project looks exactly like a missing one
+
+    def save(
+        self,
+        project_id: uuid.UUID,
+        intake_json: dict[str, Any],
+        *,
+        dismissed_suggestions: list[str] | None = None,
+    ) -> IntakeDraft:
+        """Create or replace the draft for a project owned by the caller's partner.
+
+        Records the caller as `updated_by`. `dismissed_suggestions=None` leaves the stored
+        list unchanged (empty for a new draft).
+        """
+        self._require_project(project_id)
         try:
             existing = self.get_for_project(project_id)
         except NotFound:
-            return self._add(project_id=project_id, intake_json=intake_json)
-        return self._update(existing.id, intake_json=intake_json)
+            return self._add(
+                project_id=project_id,
+                intake_json=intake_json,
+                updated_by=self._ctx.user_id,
+                dismissed_suggestions=dismissed_suggestions or [],
+            )
+        values: dict[str, Any] = {"intake_json": intake_json, "updated_by": self._ctx.user_id}
+        if dismissed_suggestions is not None:
+            values["dismissed_suggestions"] = dismissed_suggestions
+        return self._update(existing.id, **values)
+
+    def merge(
+        self,
+        project_id: uuid.UUID,
+        fields: dict[str, Any],
+        *,
+        dismissed_suggestions: list[str] | None = None,
+    ) -> IntakeDraft:
+        """Overlay `fields` on the stored draft (creating it if needed) and save.
+
+        The existing row is locked (`FOR UPDATE`) so two concurrent partial saves do not
+        lose each other's fields.
+        """
+        self._require_project(project_id)
+        locked = self._session.execute(
+            self._scoped().where(IntakeDraft.project_id == project_id).with_for_update()
+        ).scalar_one_or_none()
+        current = dict(locked.intake_json) if locked is not None else {}
+        return self.save(
+            project_id, {**current, **fields}, dismissed_suggestions=dismissed_suggestions
+        )
+
+
+class ProjectVersionRepository(IdRepository[ProjectVersion]):
+    """Insert only: project versions are immutable (the database rejects update and delete).
+
+    Subclasses `IdRepository`, so there is no update or delete method. Edits create a new row.
+    """
+
+    model = ProjectVersion
+
+    def list_for_project(
+        self, project_id: uuid.UUID, *, limit: int = 100, offset: int = 0
+    ) -> list[ProjectVersion]:
+        """The project's versions, newest first. Scoped to the caller's partner."""
+        stmt = (
+            self._scoped()
+            .where(ProjectVersion.project_id == project_id)
+            .order_by(ProjectVersion.number.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(self._session.execute(stmt).scalars())
+
+    def get_for_project(self, project_id: uuid.UUID, id: uuid.UUID) -> ProjectVersion:  # noqa: A002
+        """One version of the given project; another project's or partner's version is NotFound."""
+        row = self._session.execute(
+            self._scoped().where(ProjectVersion.project_id == project_id, ProjectVersion.id == id)
+        ).scalar_one_or_none()
+        if row is None:
+            raise NotFound
+        return row
+
+    def _lock_project(self, project_id: uuid.UUID) -> None:
+        """Lock the project row (`FOR UPDATE`) so numbering is serialized per project."""
+        locked = self._session.execute(
+            select(Project.id)
+            .where(Project.id == project_id, Project.partner_id == self._ctx.partner_id)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if locked is None:
+            raise NotFound  # another partner's project looks exactly like a missing one
+
+    def create(
+        self,
+        project_id: uuid.UUID,
+        *,
+        template_version_id: uuid.UUID,
+        intake_json: dict[str, Any],
+        parameters_json: dict[str, Any],
+        source_version_id: uuid.UUID | None = None,
+    ) -> ProjectVersion:
+        """Insert the next version of a project owned by the caller's partner.
+
+        Locks the project row, reads `max(number)` and inserts `max + 1`. The unique
+        constraint on `(project_id, number)` is a second guard: a conflict retries once.
+        """
+        for attempt in (1, 2):
+            self._lock_project(project_id)
+            highest = self._session.execute(
+                select(func.max(ProjectVersion.number)).where(
+                    ProjectVersion.project_id == project_id,
+                    ProjectVersion.partner_id == self._ctx.partner_id,
+                )
+            ).scalar_one()
+            try:
+                with self._session.begin_nested():
+                    row = self._add(
+                        project_id=project_id,
+                        number=(highest or 0) + 1,
+                        template_version_id=template_version_id,
+                        intake_json=intake_json,
+                        parameters_json=parameters_json,
+                        source_version_id=source_version_id,
+                        created_by=self._ctx.user_id,
+                    )
+            except IntegrityError:
+                if attempt == 2:
+                    raise
+                continue
+            self._session.execute(
+                update(Project)
+                .where(Project.id == project_id, Project.partner_id == self._ctx.partner_id)
+                .values(updated_at=func.now())
+            )
+            return row
+        raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _semver_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+class TemplateCatalogRepository:
+    """Read-only view of `template_versions` for tenant routes.
+
+    `template_versions` is platform-global (no `partner_id`) and immutable, so every partner
+    may read it. This class has no write method; operators publish through
+    `TemplateVersionRepository`.
+    """
+
+    def __init__(self, ctx: RequestContext, session: Session) -> None:
+        self._ctx = ctx
+        self._session = session
+
+    def get(self, id: uuid.UUID) -> TemplateVersion:  # noqa: A002
+        row = self._session.get(TemplateVersion, id)
+        if row is None:
+            raise NotFound
+        return row
+
+    def newest(
+        self, template_id: str, statuses: Collection[TemplateStatus]
+    ) -> TemplateVersion | None:
+        """The highest semver version of a template whose status is in `statuses`."""
+        stmt = select(TemplateVersion).where(
+            TemplateVersion.template_id == template_id,
+            TemplateVersion.status.in_([s.value for s in statuses]),
+        )
+        rows = list(self._session.execute(stmt).scalars())
+        return max(rows, key=lambda r: _semver_key(r.version), default=None)
 
 
 class AuditEventRepository(IdRepository[AuditEvent]):
@@ -146,6 +360,70 @@ class AuditEventRepository(IdRepository[AuditEvent]):
             before_json=sanitize(before),
             after_json=sanitize(after),
         )
+
+
+class IdempotencyKeyRepository(IdRepository[IdempotencyKey]):
+    """Replay store for writes. Rows are never updated; they are inserted and later purged.
+
+    Subclasses `IdRepository` (not `MutableRepository`), so there is no generic update or
+    delete; the only removal is the TTL purge below, scoped to the caller's partner.
+    """
+
+    model = IdempotencyKey
+
+    DEFAULT_TTL = timedelta(hours=24)
+
+    def find(self, key: str, route: str, *, now: datetime | None = None) -> IdempotencyKey | None:
+        """The live (unexpired) record for this key and route, or None."""
+        stmt = self._scoped().where(
+            IdempotencyKey.key == key,
+            IdempotencyKey.route == route,
+            IdempotencyKey.expires_at > (now or datetime.now(UTC)),
+        )
+        return self._session.execute(stmt).scalar_one_or_none()
+
+    def store(
+        self,
+        key: str,
+        route: str,
+        request_hash: str,
+        response_status: int,
+        response_json: dict[str, Any],
+        *,
+        ttl: timedelta | None = None,
+        now: datetime | None = None,
+    ) -> IdempotencyKey:
+        """Record the response for a key. An expired record for the same key is replaced.
+
+        A live record for the same key raises `IntegrityError` (unique constraint); callers
+        `find` first and treat a concurrent loser as a replay.
+        """
+        current = now or datetime.now(UTC)
+        self._session.execute(
+            delete(IdempotencyKey).where(
+                IdempotencyKey.partner_id == self._ctx.partner_id,
+                IdempotencyKey.key == key,
+                IdempotencyKey.route == route,
+                IdempotencyKey.expires_at <= current,
+            )
+        )
+        return self._add(
+            key=key,
+            route=route,
+            request_hash=request_hash,
+            response_status=response_status,
+            response_json=response_json,
+            expires_at=current + (ttl or self.DEFAULT_TTL),
+        )
+
+    def purge_expired(self, *, now: datetime | None = None) -> int:
+        """Delete this partner's expired records. Returns how many were removed."""
+        stmt = delete(IdempotencyKey).where(
+            IdempotencyKey.partner_id == self._ctx.partner_id,
+            IdempotencyKey.expires_at <= (now or datetime.now(UTC)),
+        )
+        result = cast("CursorResult[Any]", self._session.execute(stmt))
+        return result.rowcount
 
 
 class CurrentPartnerRepository:
@@ -194,6 +472,15 @@ class PartnerRepository(OperatorRepository):
         row.status = status.value
         self._session.flush()
         return row
+
+
+class IdempotencyCleanupRepository(OperatorRepository):
+    """Cross-partner TTL cleanup of expired idempotency records (maintenance job)."""
+
+    def purge_expired(self, *, now: datetime | None = None) -> int:
+        stmt = delete(IdempotencyKey).where(IdempotencyKey.expires_at <= (now or datetime.now(UTC)))
+        result = cast("CursorResult[Any]", self._session.execute(stmt))
+        return result.rowcount
 
 
 class TemplateVersionRepository(OperatorRepository):

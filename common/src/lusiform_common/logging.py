@@ -5,10 +5,12 @@ Sensitive keys and intake free text are redacted; they must never reach logs.
 """
 
 import logging
+import sys
 from collections.abc import Mapping, MutableMapping
 from typing import Any
 
 import structlog
+from pydantic import ValidationError
 from structlog.contextvars import (
     bind_contextvars,
     clear_contextvars,
@@ -57,6 +59,29 @@ def redact(value: Any) -> Any:
     return value
 
 
+def _safe_exception_processor(
+    _logger: Any, _method: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    """Render pydantic validation errors without the offending input values.
+
+    `str(ValidationError)` echoes `input_value`, which can be intake free text.
+    Run before `format_exc_info`, which would otherwise render that text.
+    """
+    exc_info = event_dict.get("exc_info")
+    if exc_info is True:
+        exc_info = sys.exc_info()[1]
+    elif isinstance(exc_info, tuple):
+        exc_info = exc_info[1]
+    if isinstance(exc_info, ValidationError):
+        details = "; ".join(
+            f"{'.'.join(str(p) for p in e['loc'])}: {e['type']}"
+            for e in exc_info.errors(include_input=False, include_context=False, include_url=False)
+        )
+        event_dict.pop("exc_info")
+        event_dict["exception"] = f"{type(exc_info).__name__}: {details}"
+    return event_dict
+
+
 def _redaction_processor(
     _logger: Any, _method: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
@@ -76,6 +101,7 @@ def configure_logging(service_name: str, level: str = "INFO") -> None:
         merge_contextvars,
         structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
+        _safe_exception_processor,
         structlog.processors.format_exc_info,
         _redaction_processor,
         structlog.processors.EventRenamer("message"),

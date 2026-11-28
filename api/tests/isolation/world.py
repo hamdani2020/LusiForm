@@ -95,6 +95,9 @@ def _build_party(engine: Engine, db: Database, name: str) -> Party:
         project = repos.projects.add(f"{name}-project")
         repos.intake_drafts.save(project.id, {"answers": f"{name} secret plans"})
         event = repos.audit_events.add(f"{name}.seed", "project", target_id=project.id)
+        idem = repos.idempotency_keys.store(
+            f"{name}-seed-key", "POST /api/projects", "e" * 64, 201, {"id": f"{name} stored"}
+        )
 
     ids = {
         "partner_id": str(seed.partner_id),
@@ -105,6 +108,8 @@ def _build_party(engine: Engine, db: Database, name: str) -> Party:
         "plan_id": str(seed.plan_id),
         "sandbox_id": str(seed.sandbox_id),
         "audit_id": str(event.id),
+        "idempotency_id": str(idem.id),
+        "idempotency_key": idem.key,
     }
     with Session(engine) as s:
         partner_name = s.execute(
@@ -145,8 +150,14 @@ def assert_cross_partner_refused(
     """B asks for A's resource. The answer must be a 404 identical to asking for a missing id."""
     real = endpoint.path.format(**{param: a_ids[key] for param, key in endpoint.ids.items()})
     missing = endpoint.path.format(**{param: str(uuid.uuid4()) for param in endpoint.ids})
-    cross = client.request(endpoint.method, real, headers=b_headers, json=endpoint.body)
-    gone = client.request(endpoint.method, missing, headers=b_headers, json=endpoint.body)
+    real_q = {name: a_ids[key] for name, key in endpoint.query.items()}
+    missing_q = {name: str(uuid.uuid4()) for name in endpoint.query}
+    cross = client.request(
+        endpoint.method, real, headers=b_headers, json=endpoint.body, params=real_q
+    )
+    gone = client.request(
+        endpoint.method, missing, headers=b_headers, json=endpoint.body, params=missing_q
+    )
     assert cross.status_code == 404, f"{endpoint}: cross-partner got {cross.status_code}"
     assert gone.status_code == 404, f"{endpoint}: missing id got {gone.status_code}"
     assert cross.json() == gone.json(), f"{endpoint}: 404 bodies differ, existence is disclosed"

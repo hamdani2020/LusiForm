@@ -78,7 +78,9 @@ def seed_partner_graph(engine: Engine) -> Seed:
         u = _user(s, p.id)
         s.add(UserRole(user_id=u.id, role="consultant", partner_id=p.id))
         t = _template(s)
-        proj = Project(partner_id=p.id, name="proj", created_by=u.id)
+        proj = Project(
+            partner_id=p.id, name="proj", customer_name="cust", region="us-east-1", created_by=u.id
+        )
         s.add(proj)
         s.flush()
         pv = ProjectVersion(

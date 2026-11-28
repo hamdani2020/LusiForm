@@ -3,12 +3,14 @@
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import ApiSettings
@@ -238,10 +240,75 @@ def test_every_tenant_repository_query_is_filtered_by_partner(env: Env) -> None:
             r.projects,
             r.intake_drafts,
             r.audit_events,
+            r.idempotency_keys,
         ]
         for repo in bundle:
             sql = str(repo._scoped().compile())
             assert "partner_id = " in sql, type(repo).__name__
+
+
+# --- idempotency store ---
+
+HASH = "f" * 64
+
+
+def test_idempotency_store_find_replay_and_unique_key(env: Env) -> None:
+    route = "POST /api/projects"
+    with env.db.tenant(env.a.ctx) as r:
+        assert r.idempotency_keys.find("k1", route) is None
+        r.idempotency_keys.store("k1", route, HASH, 201, {"id": "x"})
+    with env.db.tenant(env.a.ctx) as r:
+        found = r.idempotency_keys.find("k1", route)
+        assert found is not None
+        assert (found.request_hash, found.response_status, found.response_json) == (
+            HASH,
+            201,
+            {"id": "x"},
+        )
+        assert r.idempotency_keys.find("k1", "PUT /api/other") is None  # route is part of the key
+    with env.db.tenant(env.b.ctx) as r:
+        assert r.idempotency_keys.find("k1", route) is None  # same key text, other partner
+        r.idempotency_keys.store("k1", route, HASH, 201, {"id": "b"})  # allowed: unique per partner
+    with pytest.raises(IntegrityError), env.db.tenant(env.a.ctx) as r:
+        r.idempotency_keys.store("k1", route, HASH, 201, {"id": "dup"})
+
+
+def test_idempotency_ttl_hides_replaces_and_purges_expired(env: Env) -> None:
+    route = "POST /api/projects"
+    t0 = datetime.now(UTC)
+    with env.db.tenant(env.a.ctx) as r:
+        r.idempotency_keys.store("old", route, HASH, 201, {"v": 1}, ttl=timedelta(hours=1), now=t0)
+        r.idempotency_keys.store("live", route, HASH, 201, {"v": 1}, ttl=timedelta(days=2), now=t0)
+    later = t0 + timedelta(hours=2)
+    with env.db.tenant(env.a.ctx) as r:
+        assert r.idempotency_keys.find("old", route, now=later) is None  # expired is not a replay
+        assert r.idempotency_keys.find("live", route, now=later) is not None
+        replaced = r.idempotency_keys.store("old", route, HASH, 200, {"v": 2}, now=later)
+        assert replaced.response_json == {"v": 2}
+    with env.db.tenant(env.a.ctx) as r:
+        assert r.idempotency_keys.purge_expired(now=t0 + timedelta(days=3)) == 2
+        assert r.idempotency_keys.list_all() == []
+
+
+def test_idempotency_operator_cleanup_spans_partners(env: Env) -> None:
+    route = "POST /api/projects"
+    for ctx in (env.a.ctx, env.b.ctx):
+        with env.db.tenant(ctx) as r:
+            r.idempotency_keys.store("k", route, HASH, 201, {}, ttl=timedelta(hours=1))
+    future = datetime.now(UTC) + timedelta(days=1)
+    with pytest.raises(NotAuthorized), env.db.operator(env.a.ctx):
+        pass
+    with env.db.operator(env.operator) as r:
+        assert r.idempotency_cleanup.purge_expired(now=future) >= 2
+    for ctx in (env.a.ctx, env.b.ctx):
+        with env.db.tenant(ctx) as r:
+            assert r.idempotency_keys.list_all() == []
+
+
+def test_idempotency_rejects_bad_hash_and_empty_key(env: Env) -> None:
+    for key, digest in (("", HASH), ("k", "nothex")):
+        with pytest.raises(IntegrityError), env.db.tenant(env.a.ctx) as r:
+            r.idempotency_keys.store(key, "POST /x", digest, 201, {})
 
 
 # --- operator (non-tenant) repositories ---

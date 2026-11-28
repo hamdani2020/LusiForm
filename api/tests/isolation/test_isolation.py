@@ -7,6 +7,7 @@ and the suite fails if a route or tenant table is added without being covered.
 
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -54,13 +55,21 @@ def test_tenant_endpoints_declare_how_to_reach_a_resource() -> None:
             assert params == set(e.ids), f"{e}: ids must map every path parameter"
         else:
             assert not params, f"{e}: id-taking routes must be classified tenant"
+            assert not e.ids
 
 
 # Tables that carry partner_id, and how each is proven isolated. A new table must be
 # added to one of the two sets, forcing a decision.
-REPOSITORY_COVERED = {"users", "user_roles", "projects", "intake_drafts", "audit_events"}
-NO_REPOSITORY_YET = {
+REPOSITORY_COVERED = {
+    "users",
+    "user_roles",
+    "projects",
+    "intake_drafts",
     "project_versions",
+    "audit_events",
+    "idempotency_keys",
+}
+NO_REPOSITORY_YET = {
     "assumption_sets",
     "estimates",
     "generation_jobs",
@@ -131,6 +140,31 @@ def test_self_endpoints_return_only_the_callers_own_identity(world: World, role:
         assert body["partner_name"] == world.b.partner_name
         assert body["user_id"] == str(b_acct.ctx.user_id)
         assert not contains_any(body, a_values), f"{e} leaked partner A data"
+
+
+def test_project_collection_is_scoped_to_the_callers_partner(world: World) -> None:
+    client = world.client()
+    hints = {"X-Partner-Id": world.a.ids["partner_id"]}
+    headers = {**world.b[Role.CONSULTANT].headers, **hints}
+    listed = client.get(
+        "/api/projects", headers=headers, params={"partner_id": world.a.ids["partner_id"]}
+    )
+    assert listed.status_code == 200
+    names = {p["name"] for p in listed.json()}
+    assert "B-project" in names
+    assert "A-project" not in names
+    assert not contains_any(listed.json(), set(world.a.ids.values()))
+
+    before = snapshot_all_tenants(world.engine, world.a)
+    created = client.post(
+        "/api/projects",
+        headers=headers,
+        json={"name": "b-new", "customer_name": "Acme", "region": "us-east-1"},
+    )
+    assert created.status_code == 201
+    assert snapshot_all_tenants(world.engine, world.a) == before
+    with world.db.tenant(world.b[Role.CONSULTANT].ctx) as repos:
+        assert repos.projects.get(uuid.UUID(created.json()["id"])).partner_id == world.b.partner_id
 
 
 @pytest.mark.parametrize("party", ["a", "b"])
@@ -230,7 +264,15 @@ REFUSED: dict[str, Callable[[TenantRepositories, dict[str, str]], Any]] = {
         _id(i, "project_id")
     ),
     "intake_drafts.save": lambda r, i: r.intake_drafts.save(_id(i, "project_id"), {"x": 1}),
+    "project_versions.get": lambda r, i: r.project_versions.get(_id(i, "version_id")),
+    "project_versions.create": lambda r, i: r.project_versions.create(
+        _id(i, "seed_project_id"),
+        template_version_id=uuid.uuid4(),
+        intake_json={},
+        parameters_json={},
+    ),
     "audit_events.get": lambda r, i: r.audit_events.get(_id(i, "audit_id")),
+    "idempotency_keys.get": lambda r, i: r.idempotency_keys.get(_id(i, "idempotency_id")),
 }
 
 LISTS: dict[str, Callable[[TenantRepositories], list[Any]]] = {
@@ -238,7 +280,9 @@ LISTS: dict[str, Callable[[TenantRepositories], list[Any]]] = {
     "user_roles.list_all": lambda r: r.user_roles.list_all(limit=1000),
     "projects.list_all": lambda r: r.projects.list_all(limit=1000),
     "intake_drafts.list_all": lambda r: r.intake_drafts.list_all(limit=1000),
+    "project_versions.list_all": lambda r: r.project_versions.list_all(limit=1000),
     "audit_events.list_all": lambda r: r.audit_events.list_all(limit=1000),
+    "idempotency_keys.list_all": lambda r: r.idempotency_keys.list_all(limit=1000),
 }
 
 
@@ -261,6 +305,20 @@ def test_lists_contain_only_the_callers_partner(world: World, case: str, role: R
         rows = LISTS[case](repos)
     assert rows, f"{case}: partner B has seeded rows, an empty list would hide a bug"
     assert {r.partner_id for r in rows} == {world.b.partner_id}
+
+
+@pytest.mark.parametrize("role", list(Role))
+def test_idempotency_lookup_and_purge_never_cross_partners(world: World, role: Role) -> None:
+    """B cannot find A's key (the same key text is simply absent), and B's purge spares A."""
+    before = snapshot_all_tenants(world.engine, world.a)
+    far_future = datetime.now(UTC) + timedelta(days=365)
+    with world.db.tenant(world.b[role].ctx) as repos:
+        assert (
+            repos.idempotency_keys.find(world.a.ids["idempotency_key"], "POST /api/projects")
+            is None
+        )
+        assert repos.idempotency_keys.purge_expired(now=far_future) >= 1  # B's own row only
+    assert snapshot_all_tenants(world.engine, world.a) == before
 
 
 @pytest.mark.parametrize("role", list(Role))

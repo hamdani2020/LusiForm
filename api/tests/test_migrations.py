@@ -26,6 +26,7 @@ EXPECTED_TABLES = {
     "deployment_plans",
     "plan_approvals",
     "deployments",
+    "idempotency_keys",
 }
 
 
@@ -53,9 +54,9 @@ def _db_objects(url: str) -> tuple[int, int]:
         engine.dispose()
 
 
-def test_models_cover_exactly_the_nineteen_tables() -> None:
+def test_models_cover_exactly_the_twenty_tables() -> None:
     assert set(Base.metadata.tables) == EXPECTED_TABLES
-    assert len(EXPECTED_TABLES) == 19
+    assert len(EXPECTED_TABLES) == 20
 
 
 def test_upgrade_downgrade_round_trip_is_clean(scratch_db_url: str) -> None:

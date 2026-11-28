@@ -7,6 +7,9 @@ how isolation is proven for it:
 - PUBLIC: no auth, no tenant data (health).
 - SELF: returns only the caller's own identity; no id taken from the client.
 - OPERATOR: cross-partner by design; platform_operator only, audited.
+- COLLECTION: list or create within the caller's own partner; no id from the client.
+  The suite checks reads return only the caller's rows and writes land in the
+  caller's partner whatever hints the client sends.
 - TENANT: acts on a tenant-owned resource named by id in the path. The suite sends
   partner B's token with partner A's resource id and requires 404 identical to a
   missing id, and requires A's rows to be unchanged afterwards.
@@ -28,6 +31,7 @@ class Kind(StrEnum):
     SELF = "self"
     OPERATOR = "operator"
     TENANT = "tenant"
+    COLLECTION = "collection"  # caller's own partner collection; no id taken from the client
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,7 @@ class Endpoint:
     kind: Kind
     ids: dict[str, str] = field(default_factory=dict)
     body: dict[str, Any] | None = None
+    query: dict[str, str] = field(default_factory=dict)  # query param -> key of A's seeded ids
 
     @property
     def key(self) -> tuple[str, str]:
@@ -51,6 +56,36 @@ ENDPOINTS: list[Endpoint] = [
     Endpoint("GET", "/api/health", Kind.PUBLIC),
     Endpoint("GET", "/api/me", Kind.SELF),
     Endpoint("GET", "/api/admin/partners", Kind.OPERATOR),
+    Endpoint("GET", "/api/projects", Kind.COLLECTION),
+    Endpoint("POST", "/api/projects", Kind.COLLECTION),
+    Endpoint("GET", "/api/projects/{project_id}", Kind.TENANT, {"project_id": "project_id"}),
+    Endpoint("GET", "/api/projects/{project_id}/intake", Kind.TENANT, {"project_id": "project_id"}),
+    Endpoint(
+        "PUT",
+        "/api/projects/{project_id}/intake",
+        Kind.TENANT,
+        {"project_id": "project_id"},
+        body={"intake": {"expected_users": 10}},
+    ),
+    Endpoint(
+        "POST", "/api/projects/{project_id}/versions", Kind.TENANT, {"project_id": "project_id"}
+    ),
+    Endpoint(
+        "GET", "/api/projects/{project_id}/versions", Kind.TENANT, {"project_id": "project_id"}
+    ),
+    Endpoint(
+        "GET",
+        "/api/projects/{project_id}/versions/compare",
+        Kind.TENANT,
+        {"project_id": "seed_project_id"},
+        query={"a": "version_id", "b": "version_id"},
+    ),
+    Endpoint(
+        "GET",
+        "/api/projects/{project_id}/versions/{version_id}",
+        Kind.TENANT,
+        {"project_id": "seed_project_id", "version_id": "version_id"},
+    ),
 ]
 
 

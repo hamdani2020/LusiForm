@@ -4,7 +4,8 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.data.models.base import (
@@ -74,6 +75,8 @@ class Project(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     partner_id: Mapped[uuid.UUID] = partner_fk()
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    customer_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    region: Mapped[str] = mapped_column(String(30), nullable=False)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = created_at_col()
     updated_at: Mapped[datetime] = updated_at_col()
@@ -83,12 +86,21 @@ class IntakeDraft(Base):
     """Mutable draft before a version is cut. One per project."""
 
     __tablename__ = "intake_drafts"
-    __table_args__ = (tenant_fk("projects", "project_id"),)
+    __table_args__ = (
+        tenant_fk("projects", "project_id"),
+        tenant_fk("users", "updated_by"),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     partner_id: Mapped[uuid.UUID] = partner_fk()
     project_id: Mapped[uuid.UUID] = mapped_column(nullable=False, unique=True)
     intake_json: Mapped[dict[str, Any]] = mapped_column(nullable=False)
+    # Null only for drafts saved before the column existed.
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    # Ids of dismissed suggestions, e.g. ["network.az_count"].
+    dismissed_suggestions: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     updated_at: Mapped[datetime] = updated_at_col()
 
 

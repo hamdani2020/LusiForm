@@ -56,6 +56,7 @@ class ProjectVersion(Base):
     __tablename__ = "project_versions"
     __table_args__ = (
         tenant_fk("projects", "project_id"),
+        tenant_fk("project_versions", "source_version_id"),
         UniqueConstraint("project_id", "number"),
         UniqueConstraint("id", "partner_id"),
         CheckConstraint("number >= 1", name="number_positive"),
@@ -70,6 +71,8 @@ class ProjectVersion(Base):
     )
     intake_json: Mapped[dict[str, Any]] = mapped_column(nullable=False)
     parameters_json: Mapped[dict[str, Any]] = mapped_column(nullable=False)
+    # Set when this version was made by editing the parameters of another version.
+    source_version_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = created_at_col()
 

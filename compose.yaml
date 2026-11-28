@@ -85,6 +85,8 @@ services:
     volumes:
       - ./api:/app/api
       - ./common:/app/common
+      # Generated intake JSON Schema shared with the web app (api/tools/export_intake_schema.py).
+      - ./web/src/generated:/app/web/src/generated
       - api_venv:/app/api/.venv
     depends_on:
       db:

@@ -18,10 +18,14 @@ from app.data.identity import Identity, resolve_identity
 from app.data.repositories import (
     AuditEventRepository,
     CurrentPartnerRepository,
+    IdempotencyCleanupRepository,
+    IdempotencyKeyRepository,
     IntakeDraftRepository,
     OperatorAuditRepository,
     PartnerRepository,
     ProjectRepository,
+    ProjectVersionRepository,
+    TemplateCatalogRepository,
     TemplateVersionRepository,
     UserRepository,
     UserRoleRepository,
@@ -36,7 +40,10 @@ class TenantRepositories:
         self.user_roles = UserRoleRepository(ctx, session)
         self.projects = ProjectRepository(ctx, session)
         self.intake_drafts = IntakeDraftRepository(ctx, session)
+        self.project_versions = ProjectVersionRepository(ctx, session)
+        self.templates = TemplateCatalogRepository(ctx, session)
         self.audit_events = AuditEventRepository(ctx, session)
+        self.idempotency_keys = IdempotencyKeyRepository(ctx, session)
         self.partner = CurrentPartnerRepository(ctx, session)
 
 
@@ -47,6 +54,7 @@ class OperatorRepositories:
         self.partners = PartnerRepository(ctx, session)
         self.template_versions = TemplateVersionRepository(ctx, session)
         self.audit = OperatorAuditRepository(ctx, session)
+        self.idempotency_cleanup = IdempotencyCleanupRepository(ctx, session)
 
 
 class Database:

@@ -24,82 +24,82 @@ Superseded screens (safe to delete in Stitch during cleanup):
 `784c57fb829943469c4cbc6d60881de3` (old Intake),
 `08d92c7c100443698941eb3a41dedab9` (old Project Workspace; already deleted).
 
-- [ ] 1. Extend the schema
-  - [ ] 1.1 Add the project and version columns
+- [x] 1. Extend the schema
+  - [x] 1.1 Add the project and version columns
     - Migration adding `customer_name`, `region`, `updated_at` to `projects`, and
       `source_version_id` plus `unique(project_id, number)` to
       `project_versions`. Keep the foundation immutability triggers.
     - _Requirements: 1.1, 4.1, 4.5, 5.3_
-  - [ ] 1.2 Add the idempotency store
+  - [x] 1.2 Add the idempotency store
     - `idempotency_keys` table unique on `(partner_id, key, route)` with request
       hash, stored response, and TTL cleanup.
     - _Requirements: 4.4, 8.3_
-  - [ ] 1.3 Write migration tests
+  - [x] 1.3 Write migration tests
     - Round trip upgrade and downgrade; constraint tests for version uniqueness.
     - _Requirements: 4.5_
 
-- [ ] 2. Build the intake schema
-  - [ ] 2.1 Define the intake model
+- [x] 2. Build the intake schema
+  - [x] 2.1 Define the intake model
     - Pydantic model with the nine fields, enums, and bounds from `design.md`; no
       failover region, compliance baseline, or cost guardrail fields.
     - Supported regions as one config value.
     - _Requirements: 2.1, 2.2, 2.3, 1.2_
-  - [ ] 2.2 Export the JSON Schema for the web app
+  - [x] 2.2 Export the JSON Schema for the web app
     - Generate the schema file at build time; add a test that fails if the web
       app's copy differs from the API's.
     - _Requirements: 2.4_
-  - [ ] 2.3 Protect free-text notes
+  - [x] 2.3 Protect free-text notes
     - Enforce the 4,000-character limit, add `notes` to the log redaction deny
       list, and add a test that notes never appear in log output.
     - _Requirements: 2.7_
-  - [ ] 2.4 Write intake schema tests
+  - [x] 2.4 Write intake schema tests
     - Each field's bounds and enums; invalid values return messages naming the
       field.
     - _Requirements: 2.2, 2.4_
 
-- [ ] 3. Implement parameter suggestions
-  - [ ] 3.1 Write `suggest_parameters`
+- [x] 3. Implement parameter suggestions
+  - [x] 3.1 Write `suggest_parameters`
     - Pure function: schema defaults, then the AZ rule, then the traffic-to-task
       table, clamped to schema bounds.
     - _Requirements: 3.1, 3.2_
-  - [ ] 3.2 Write suggestion tests
+  - [x] 3.2 Write suggestion tests
     - Table of intakes to expected parameters; repeat calls return identical
       output.
     - _Requirements: 3.3_
 
-- [ ] 4. Implement the project and intake API
-  - [ ] 4.1 Projects endpoints
+- [x] 4. Implement the project and intake API
+  - [x] 4.1 Projects endpoints
     - `POST /projects`, `GET /projects` with status and owner filters, `GET
       /projects/{id}`, all through the repository layer, with audit on create.
     - _Requirements: 1.1, 1.3, 1.4, 8.1, 8.2_
-  - [ ] 4.2 Intake draft endpoints
+  - [x] 4.2 Intake draft endpoints
     - `GET` and `PUT /projects/{id}/intake`; partial saves validate the fields
       provided; store dismissed suggestions; record last-saved time and user.
     - _Requirements: 2.4, 2.6, 3.4_
-  - [ ] 4.3 Idempotency middleware for writes
+  - [x] 4.3 Idempotency middleware for writes
     - Same key and same request returns the stored response; same key with a
       different request returns 422.
     - _Requirements: 4.4, 8.3_
-  - [ ] 4.4 Write endpoint tests
+  - [x] 4.4 Write endpoint tests
     - Create, list, filter, draft save, and idempotent retry.
     - _Requirements: 1.1, 1.3, 1.4, 2.6, 4.4_
 
-- [ ] 5. Implement versions
-  - [ ] 5.1 Cut a version
+- [x] 5. Implement versions
+  - [x] 5.1 Cut a version
     - `POST /projects/{id}/versions`: require a complete, valid intake; derive
       parameters; select the template version allowed in this environment; lock
       the project row and assign the next number; audit the creation.
     - _Requirements: 4.1, 4.3, 4.5, 8.2_
-  - [ ] 5.2 Read versions
+  - [x] 5.2 Read versions
     - `GET /projects/{id}/versions` newest first and `GET
       /projects/{id}/versions/{vid}` returning intake and parameters exactly as
       stored.
     - _Requirements: 6.1, 6.2_
-  - [ ] 5.3 Compare versions
+  - [x] 5.3 Compare versions
     - `GET /projects/{id}/versions/compare?a=&b=` returning differing intake and
       parameter fields with old and new values.
     - _Requirements: 6.3_
-  - [ ] 5.4 Write version tests
+  - [x] 5.4 Write version tests
     - Numbering, immutability, idempotent retry, concurrent creation yields unique
       sequential numbers, environment-based template selection, compare output.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 6.3_
