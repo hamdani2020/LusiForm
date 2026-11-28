@@ -234,7 +234,7 @@ describe("authenticated shell", () => {
     expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("Projects"))
       .toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("heading", { name: "Projects", level: 1 })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "No projects yet" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No projects yet" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument();
     expect(screen.getByTestId("user-name")).toHaveTextContent("Casey Consultant");
     expect(screen.getByTestId("user-role")).toHaveTextContent("Consultant");

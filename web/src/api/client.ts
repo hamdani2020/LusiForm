@@ -1,9 +1,17 @@
 import type { AuthClient } from "@/auth/client";
 
+/** One field-level message from a 422 response, e.g. { field: "name", msg: "name: ..." }. */
+export interface FieldMessage {
+  field: string;
+  msg: string;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Field messages when the API rejected the input (422), otherwise empty. */
+    readonly fields: FieldMessage[] = [],
   ) {
     super(message);
     this.name = "ApiError";
@@ -12,6 +20,39 @@ export class ApiError extends Error {
 
 export interface Api {
   get<T>(path: string): Promise<T>;
+  /** Write requests carry an `Idempotency-Key`, so a retried request is not applied twice. */
+  post<T>(path: string, body?: unknown): Promise<T>;
+  put<T>(path: string, body?: unknown): Promise<T>;
+}
+
+type Method = "GET" | "POST" | "PUT";
+
+function isFieldMessage(value: unknown): value is FieldMessage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as FieldMessage).field === "string" &&
+    typeof (value as FieldMessage).msg === "string"
+  );
+}
+
+/** Reads the API's 422 detail: a list of field messages, or a single string. */
+async function errorFrom(response: Response): Promise<ApiError> {
+  let detail: unknown;
+  try {
+    detail = ((await response.json()) as { detail?: unknown }).detail;
+  } catch {
+    detail = undefined;
+  }
+  if (Array.isArray(detail)) {
+    const fields = detail.filter(isFieldMessage);
+    if (fields.length > 0) {
+      return new ApiError(response.status, fields.map((f) => f.msg).join("; "), fields);
+    }
+  }
+  const message =
+    typeof detail === "string" ? detail : `Request failed (${response.status})`;
+  return new ApiError(response.status, message);
 }
 
 /**
@@ -22,29 +63,48 @@ export function createApi(
   auth: AuthClient,
   fetchImpl: typeof fetch = (...args) => globalThis.fetch(...args),
   baseUrl = "",
+  newKey: () => string = () => crypto.randomUUID(),
 ): Api {
-  async function send(path: string): Promise<Response> {
+  async function send(
+    method: Method,
+    path: string,
+    body: unknown,
+    idempotencyKey: string | null,
+  ): Promise<Response> {
     const token = await auth.getAccessToken();
     if (!token) throw new ApiError(401, "Not signed in");
-    return fetchImpl(`${baseUrl}${path}`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-    });
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/json",
+    };
+    const init: RequestInit = { headers };
+    if (method !== "GET") {
+      init.method = method;
+      headers["Content-Type"] = "application/json";
+      if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+      if (body !== undefined) init.body = JSON.stringify(body);
+    }
+    return fetchImpl(`${baseUrl}${path}`, init);
+  }
+
+  async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+    // One key per call, reused if the call is retried after a token refresh.
+    const key = method === "GET" ? null : newKey();
+    let response = await send(method, path, body, key);
+    if (response.status === 401 && (await auth.refresh())) {
+      response = await send(method, path, body, key);
+    }
+    if (response.status === 401) {
+      auth.clear();
+      throw new ApiError(401, "Your session has ended");
+    }
+    if (!response.ok) throw await errorFrom(response);
+    return (await response.json()) as T;
   }
 
   return {
-    async get<T>(path: string): Promise<T> {
-      let response = await send(path);
-      if (response.status === 401 && (await auth.refresh())) {
-        response = await send(path);
-      }
-      if (response.status === 401) {
-        auth.clear();
-        throw new ApiError(401, "Your session has ended");
-      }
-      if (!response.ok) {
-        throw new ApiError(response.status, `Request failed (${response.status})`);
-      }
-      return (await response.json()) as T;
-    },
+    get: <T>(path: string) => request<T>("GET", path),
+    post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+    put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
   };
 }

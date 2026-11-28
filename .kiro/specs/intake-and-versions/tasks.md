@@ -132,12 +132,12 @@ Superseded screens (safe to delete in Stitch during cleanup):
       confirm the coverage guard passes.
     - _Requirements: 8.1_
 
-- [ ] 9. Build the Projects screens
-  - [ ] 9.1 Projects list
+- [x] 9. Build the Projects screens
+  - [x] 9.1 Projects list
     - Build from screen `df3d775d...`: count cards, status and owner filters,
       table with derived status badges (icon plus text), pagination.
     - _Requirements: 1.3, 1.4, 7.1_
-  - [ ] 9.2 Empty state and New project dialog
+  - [x] 9.2 Empty state and New project dialog
     - Build from screen `fb84e75b...`: single "New project" action, eight-stage
       explainer, dialog with name, customer, region, and read-only template.
     - _Requirements: 1.1, 1.2, 1.5, 1.6_

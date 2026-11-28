@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import { ApiError } from "@/api/client";
 import { fetchMe, type Me } from "@/api/me";
@@ -38,9 +40,20 @@ function SignedIn() {
   switch (state.status) {
     case "ready":
       return (
-        <AppShell me={state.me} onSignOut={signOut} page="Projects">
-          <ProjectsPage />
-        </AppShell>
+        <BrowserRouter>
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <AppShell me={state.me} onSignOut={signOut} page="Projects">
+                  <ProjectsPage />
+                </AppShell>
+              }
+            />
+            {/* Unknown paths, including the sign-in callback URL, go to the project list. */}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
       );
     case "loading":
       return <StatusCard busy title="Signing you in" body="Loading your account…" />;
@@ -75,14 +88,23 @@ interface AppProps {
 }
 
 export default function App({ client, redirect, fetchImpl, designPreview }: AppProps) {
+  // Server data cache. A failed request shows a "Try again" button instead of retrying silently.
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+      }),
+  );
   return (
-    <AuthProvider
-      client={client}
-      redirect={redirect}
-      fetchImpl={fetchImpl}
-      designPreview={designPreview}
-    >
-      <SignedIn />
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider
+        client={client}
+        redirect={redirect}
+        fetchImpl={fetchImpl}
+        designPreview={designPreview}
+      >
+        <SignedIn />
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }

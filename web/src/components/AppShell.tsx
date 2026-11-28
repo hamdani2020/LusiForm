@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { FolderOpen, LogOut } from "lucide-react";
+import { Link } from "react-router";
 
 import { isAdmin, roleLabel, type Me } from "@/api/me";
 import { BrandMark } from "@/components/BrandMark";
@@ -39,14 +40,14 @@ export function AppShell({ me, onSignOut, page, children }: AppShellProps) {
           <nav aria-label="Main" className="flex flex-col gap-6">
             <ul className="flex flex-col gap-1">
               <li>
-                <a
-                  href="/"
+                <Link
+                  to="/"
                   aria-current="page"
                   className="flex items-center gap-3 rounded-md bg-accent px-3 py-2 text-sm font-medium text-primary"
                 >
                   <FolderOpen className="size-4" aria-hidden="true" />
                   Projects
-                </a>
+                </Link>
               </li>
             </ul>
 

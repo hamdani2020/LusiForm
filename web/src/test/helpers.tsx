@@ -43,8 +43,10 @@ export function json(body: unknown, status = 200): Response {
   });
 }
 
-/** A fake fetch that records calls and answers the token endpoint and /api/me. */
-export function fakeFetch(handlers: { me?: Handler; token?: Handler } = {}) {
+/** A fake fetch that records calls and answers the token endpoint, /api/me and the project list. */
+export function fakeFetch(
+  handlers: { me?: Handler; token?: Handler; projects?: Handler; template?: Handler } = {},
+) {
   const calls: Call[] = [];
   const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -58,6 +60,15 @@ export function fakeFetch(handlers: { me?: Handler; token?: Handler } = {}) {
     if (url.endsWith("/api/me")) {
       return handlers.me ? handlers.me(call) : json(meFor());
     }
+    if (url.includes("/api/projects") && (init?.method ?? "GET") === "GET") {
+      return handlers.projects ? handlers.projects(call) : json([]);
+    }
+    if (url.endsWith("/api/templates/startup/current/schema")) {
+      return handlers.template
+        ? handlers.template(call)
+        : json({ template_version: "1.0.0", status: "published", schema: {} });
+    }
+    if (handlers.projects) return handlers.projects(call);
     return json({ detail: "unexpected" }, 500);
   });
   return { fn: fn as unknown as typeof fetch, calls };
