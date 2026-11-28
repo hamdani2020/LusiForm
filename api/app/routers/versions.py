@@ -6,11 +6,11 @@ values, and validation messages name fields without echoing submitted values.
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.audit import record
 from app.config import ApiSettings, get_settings
@@ -21,6 +21,7 @@ from app.enums import Role
 from app.errors import NotAuthorized, NotFound
 from app.idempotency import run_idempotent
 from app.intake import Intake
+from app.parameter_schema import validate_parameters
 from app.routers.projects import IdempotencyKeyHeader
 from app.suggestions import schema_defaults, suggest_parameters
 from app.version_status import Status, version_status
@@ -50,7 +51,12 @@ class VersionOut(VersionSummary):
     parameters: dict[str, Any]
 
 
-def _summary_fields(version: Any, template: Any) -> dict[str, Any]:
+def version_statuses(repos: TenantRepositories, project_id: uuid.UUID) -> dict[int, Status]:
+    """Derived status of every version of the project, by version number."""
+    return {f.number: version_status(f) for f in repos.status_facts.for_project(project_id)}
+
+
+def _summary_fields(version: Any, template: Any, status: Status) -> dict[str, Any]:
     return {
         "id": version.id,
         "project_id": version.project_id,
@@ -58,22 +64,22 @@ def _summary_fields(version: Any, template: Any) -> dict[str, Any]:
         "label": f"v{version.number}",
         "template_version_id": version.template_version_id,
         "template_version": template.version,
-        "status": version_status(version.number),
+        "status": status,
         "source_version_id": version.source_version_id,
         "created_by": version.created_by,
         "created_at": version.created_at,
     }
 
 
-def version_summary(version: Any, template: Any) -> VersionSummary:
+def version_summary(version: Any, template: Any, status: Status) -> VersionSummary:
     """`version` and `template` are repository rows (`ProjectVersion`, `TemplateVersion`)."""
-    return VersionSummary(**_summary_fields(version, template))
+    return VersionSummary(**_summary_fields(version, template, status))
 
 
-def version_out(version: Any, template: Any) -> VersionOut:
+def version_out(version: Any, template: Any, status: Status) -> VersionOut:
     """Full version: intake and parameters exactly as stored."""
     return VersionOut(
-        **_summary_fields(version, template),
+        **_summary_fields(version, template, status),
         intake=version.intake_json,
         parameters=version.parameters_json,
     )
@@ -150,7 +156,7 @@ def cut_version(
             "template_version": template.version,
         },
     )
-    return version_out(version, template)
+    return version_out(version, template, version_statuses(repos, project_id)[version.number])
 
 
 @router.post("", status_code=201, response_model=VersionOut)
@@ -180,7 +186,11 @@ def list_versions(
         templates = {
             tid: repos.templates.get(tid) for tid in {v.template_version_id for v in versions}
         }
-        return [version_summary(v, templates[v.template_version_id]) for v in versions]
+        statuses = version_statuses(repos, project_id)
+        return [
+            version_summary(v, templates[v.template_version_id], statuses[v.number])
+            for v in versions
+        ]
 
 
 class FieldChange(BaseModel):
@@ -241,9 +251,10 @@ def compare_versions(
         # Scoped to the project: another project's or partner's id answers like a missing one.
         va = repos.project_versions.get_for_project(project_id, a)
         vb = repos.project_versions.get_for_project(project_id, b)
+        statuses = version_statuses(repos, project_id)
         return VersionCompare(
-            a=version_summary(va, repos.templates.get(va.template_version_id)),
-            b=version_summary(vb, repos.templates.get(vb.template_version_id)),
+            a=version_summary(va, repos.templates.get(va.template_version_id), statuses[va.number]),
+            b=version_summary(vb, repos.templates.get(vb.template_version_id), statuses[vb.number]),
             intake=diff_fields(va.intake_json, vb.intake_json),
             parameters=diff_fields(va.parameters_json, vb.parameters_json),
         )
@@ -259,4 +270,96 @@ def get_version(
     with db.tenant(ctx) as repos:
         repos.projects.get(project_id)
         version = repos.project_versions.get_for_project(project_id, version_id)
-        return version_out(version, repos.templates.get(version.template_version_id))
+        return version_out(
+            version,
+            repos.templates.get(version.template_version_id),
+            version_statuses(repos, project_id)[version.number],
+        )
+
+
+ParameterChange = TypedDict("ParameterChange", {"parameter": str, "from": Any, "to": Any})
+
+
+class ParametersEdit(BaseModel):
+    """The full parameter set. Unknown keys are rejected by the template validator."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    parameters: dict[str, Any]
+
+
+class ParametersEdited(BaseModel):
+    version: VersionOut
+    changed: list[ParameterChange]
+
+
+def edit_parameters(
+    repos: TenantRepositories,
+    ctx: RequestContext,
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: ParametersEdit,
+) -> ParametersEdited:
+    # Project and version first: another partner's resource answers 404 for every role.
+    repos.projects.get(project_id)
+    source = repos.project_versions.get_for_project(project_id, version_id)
+    if not ctx.has_role(Role.CONSULTANT):
+        raise NotAuthorized
+
+    # Checked against the schema of the source version's own template version (Req 5.1).
+    template = repos.templates.get(source.template_version_id)
+    errors = validate_parameters(template.schema_json, body.parameters)
+    if errors:
+        raise HTTPException(
+            status_code=422,
+            detail=[{"field": e.path or "parameters", "msg": e.message} for e in errors],
+        )
+
+    changes = diff_fields(source.parameters_json, body.parameters)
+    if not changes:
+        raise HTTPException(
+            status_code=422,
+            detail=[{"field": "parameters", "msg": "parameters: no parameter changed"}],
+        )
+
+    version = repos.project_versions.create(
+        project_id,
+        template_version_id=source.template_version_id,
+        intake_json=source.intake_json,
+        parameters_json=body.parameters,
+        source_version_id=source.id,
+    )
+    record(
+        repos,
+        "version.create",
+        "project_version",
+        target_id=version.id,
+        after={
+            "project_id": str(project_id),
+            "number": version.number,
+            "template_version_id": str(template.id),
+            "template_version": template.version,
+            "source_version_id": str(source.id),
+            "changed": [c.field for c in changes],
+        },
+    )
+    return ParametersEdited(
+        version=version_out(version, template, version_statuses(repos, project_id)[version.number]),
+        changed=[{"parameter": c.field, "from": c.old, "to": c.new} for c in changes],
+    )
+
+
+@router.put("/{version_id}/parameters", status_code=201, response_model=ParametersEdited)
+def put_parameters(
+    request: Request,
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: ParametersEdit,
+    ctx: Annotated[RequestContext, Depends(get_request_context)],
+    db: Annotated[Database, Depends(get_database)],
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> JSONResponse:
+    def work(repos: TenantRepositories) -> ParametersEdited:
+        return edit_parameters(repos, ctx, project_id, version_id, body)
+
+    return run_idempotent(request, ctx, db, idempotency_key, body, status_code=201, execute=work)

@@ -16,7 +16,7 @@ from app.deps import get_database, get_request_context, require_roles
 from app.enums import Role
 from app.idempotency import run_idempotent
 from app.intake import check_region
-from app.version_status import Status, project_status
+from app.version_status import Status, VersionFacts, project_status
 
 router = APIRouter(prefix="/api/projects", dependencies=[Depends(get_request_context)])
 
@@ -52,7 +52,7 @@ class ProjectOut(BaseModel):
     updated_at: datetime
 
 
-def _out(summary: ProjectSummary) -> ProjectOut:
+def _out(summary: ProjectSummary, facts: list[VersionFacts]) -> ProjectOut:
     p = summary.project
     n = summary.current_version
     return ProjectOut(
@@ -62,7 +62,7 @@ def _out(summary: ProjectSummary) -> ProjectOut:
         region=p.region,
         current_version=n,
         current_version_label=None if n is None else f"v{n}",
-        status=project_status(n),
+        status=project_status(facts),
         created_by=p.created_by,
         created_at=p.created_at,
         updated_at=p.updated_at,
@@ -88,7 +88,7 @@ def create_project(
             target_id=project.id,
             after={"name": body.name, "customer_name": body.customer_name, "region": body.region},
         )
-        return _out(repos.projects.get_summary(project.id))
+        return _out(repos.projects.get_summary(project.id), [])
 
     return run_idempotent(request, ctx, db, idempotency_key, body, status_code=201, execute=work)
 
@@ -104,7 +104,8 @@ def list_projects(
 ) -> list[ProjectOut]:
     with db.tenant(ctx) as repos:
         summaries = repos.projects.list_summaries(created_by=ctx.user_id if owner == "me" else None)
-    rows = [_out(s) for s in summaries]
+        facts = repos.status_facts.for_partner()
+    rows = [_out(s, facts.get(s.project.id, [])) for s in summaries]
     if status is not None:
         # Status is derived (version_status), so it is filtered after derivation.
         rows = [r for r in rows if r.status == status]
@@ -118,4 +119,5 @@ def get_project(
     db: Annotated[Database, Depends(get_database)],
 ) -> ProjectOut:
     with db.tenant(ctx) as repos:
-        return _out(repos.projects.get_summary(project_id))
+        summary = repos.projects.get_summary(project_id)
+        return _out(summary, repos.status_facts.for_project(project_id))

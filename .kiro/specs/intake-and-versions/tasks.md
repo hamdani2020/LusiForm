@@ -104,30 +104,30 @@ Superseded screens (safe to delete in Stitch during cleanup):
       sequential numbers, environment-based template selection, compare output.
     - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 6.3_
 
-- [ ] 6. Implement parameter editing
-  - [ ] 6.1 Parameter endpoint
+- [x] 6. Implement parameter editing
+  - [x] 6.1 Parameter endpoint
     - `PUT /projects/{id}/versions/{vid}/parameters`: validate the full set
       against the version's template schema; reject unknown or out-of-bound
       parameters with named messages; on success create a new version with
       `source_version_id` and return it with the `changed` list.
     - Expose `GET /templates/startup/current/schema` for the UI.
     - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5_
-  - [ ] 6.2 Write parameter tests
+  - [x] 6.2 Write parameter tests
     - Valid change creates a new version and leaves the source unchanged; invalid
       and unknown parameters create no version.
     - _Requirements: 5.2, 5.3, 5.5_
 
-- [ ] 7. Implement status derivation
-  - [ ] 7.1 Write the `version_status` module
+- [x] 7. Implement status derivation
+  - [x] 7.1 Write the `version_status` module
     - Draft, validated, sandbox applied, and project-level needs regeneration,
       computed from stored facts, with extension points for later specs.
     - _Requirements: 7.1, 7.2, 7.3_
-  - [ ] 7.2 Write status tests
+  - [x] 7.2 Write status tests
     - Each status from fixture facts; callers never compute status themselves.
     - _Requirements: 7.1, 7.2, 7.3_
 
-- [ ] 8. Extend the isolation suite
-  - [ ] 8.1 Register every new endpoint
+- [x] 8. Extend the isolation suite
+  - [x] 8.1 Register every new endpoint
     - Add all endpoints from tasks 4 to 6 to the table-driven isolation suite and
       confirm the coverage guard passes.
     - _Requirements: 8.1_

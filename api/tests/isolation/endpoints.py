@@ -86,6 +86,15 @@ ENDPOINTS: list[Endpoint] = [
         Kind.TENANT,
         {"project_id": "seed_project_id", "version_id": "version_id"},
     ),
+    Endpoint(
+        "PUT",
+        "/api/projects/{project_id}/versions/{version_id}/parameters",
+        Kind.TENANT,
+        {"project_id": "seed_project_id", "version_id": "version_id"},
+        body={"parameters": {"network": {"az_count": 2}}},
+    ),
+    # Platform-global, read-only template catalog: same for every partner, no tenant rows.
+    Endpoint("GET", "/api/templates/startup/current/schema", Kind.COLLECTION),
 ]
 
 

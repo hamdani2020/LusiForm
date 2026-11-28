@@ -25,6 +25,7 @@ from app.data.repositories import (
     PartnerRepository,
     ProjectRepository,
     ProjectVersionRepository,
+    StatusFactsRepository,
     TemplateCatalogRepository,
     TemplateVersionRepository,
     UserRepository,
@@ -42,6 +43,7 @@ class TenantRepositories:
         self.intake_drafts = IntakeDraftRepository(ctx, session)
         self.project_versions = ProjectVersionRepository(ctx, session)
         self.templates = TemplateCatalogRepository(ctx, session)
+        self.status_facts = StatusFactsRepository(ctx, session)
         self.audit_events = AuditEventRepository(ctx, session)
         self.idempotency_keys = IdempotencyKeyRepository(ctx, session)
         self.partner = CurrentPartnerRepository(ctx, session)

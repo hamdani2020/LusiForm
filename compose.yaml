@@ -87,6 +87,8 @@ services:
       - ./common:/app/common
       # Generated intake JSON Schema shared with the web app (api/tools/export_intake_schema.py).
       - ./web/src/generated:/app/web/src/generated
+      # Read-only, for the test that keeps api/app/parameter_schema.py in step with the template.
+      - ./templates:/app/templates:ro
       - api_venv:/app/api/.venv
     depends_on:
       db:

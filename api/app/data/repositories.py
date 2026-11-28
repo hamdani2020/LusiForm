@@ -21,6 +21,9 @@ from app.data.audit_payload import sanitize
 from app.data.base import IdRepository, MutableRepository, OperatorRepository, TenantRepository
 from app.data.models import (
     AuditEvent,
+    Deployment,
+    DeploymentPlan,
+    DiagramArtifact,
     IdempotencyKey,
     IntakeDraft,
     Partner,
@@ -29,9 +32,19 @@ from app.data.models import (
     TemplateVersion,
     User,
     UserRole,
+    ValidationRun,
 )
-from app.enums import PartnerStatus, Role, TemplateStatus, UserStatus
+from app.enums import (
+    CheckStatus,
+    DeploymentAction,
+    JobStatus,
+    PartnerStatus,
+    Role,
+    TemplateStatus,
+    UserStatus,
+)
 from app.errors import NotFound
+from app.version_status import VersionFacts
 
 # --- tenant repositories (every query is scoped to ctx.partner_id) ---
 
@@ -336,6 +349,101 @@ class TemplateCatalogRepository:
         )
         rows = list(self._session.execute(stmt).scalars())
         return max(rows, key=lambda r: _semver_key(r.version), default=None)
+
+
+class StatusFactsRepository:
+    """Read-only: the stored facts `version_status` derives status from.
+
+    Joins validation runs, diagram artifacts and deployments, all filtered by the caller's
+    partner. One call per table for a whole project or for every project of the partner.
+    """
+
+    def __init__(self, ctx: RequestContext, session: Session) -> None:
+        self._ctx = ctx
+        self._session = session
+
+    def for_project(self, project_id: uuid.UUID) -> list[VersionFacts]:
+        return self._load(project_id).get(project_id, [])
+
+    def for_partner(self) -> dict[uuid.UUID, list[VersionFacts]]:
+        """Facts of every version, grouped by project id."""
+        return self._load(None)
+
+    def _load(self, project_id: uuid.UUID | None) -> dict[uuid.UUID, list[VersionFacts]]:
+        pid = self._ctx.partner_id
+        versions_stmt = select(
+            ProjectVersion.id,
+            ProjectVersion.project_id,
+            ProjectVersion.number,
+            ProjectVersion.parameters_json,
+        ).where(ProjectVersion.partner_id == pid)
+        if project_id is not None:
+            versions_stmt = versions_stmt.where(ProjectVersion.project_id == project_id)
+        versions = self._session.execute(versions_stmt).all()
+        ids = [v.id for v in versions]
+        if not ids:
+            return {}
+
+        # Latest run per (version, tool) decides whether the tool passed.
+        runs = self._session.execute(
+            select(ValidationRun.project_version_id, ValidationRun.tool, ValidationRun.exit_code)
+            .where(ValidationRun.partner_id == pid, ValidationRun.project_version_id.in_(ids))
+            .order_by(ValidationRun.created_at, ValidationRun.id)
+        ).all()
+        latest_run: dict[tuple[uuid.UUID, str], int] = {}
+        for version_id, tool, exit_code in runs:
+            latest_run[(version_id, tool)] = exit_code  # later rows overwrite earlier ones
+        passed: dict[uuid.UUID, set[str]] = {}
+        for (version_id, tool), exit_code in latest_run.items():
+            if exit_code == 0:
+                passed.setdefault(version_id, set()).add(tool)
+
+        parity = {
+            row[0]
+            for row in self._session.execute(
+                select(DiagramArtifact.project_version_id)
+                .where(
+                    DiagramArtifact.partner_id == pid,
+                    DiagramArtifact.project_version_id.in_(ids),
+                    DiagramArtifact.parity_status == CheckStatus.PASSED.value,
+                    DiagramArtifact.validation_status == CheckStatus.PASSED.value,
+                )
+                .distinct()
+            )
+        }
+
+        # The latest succeeded deployment per version: applied unless a destroy came after.
+        deployments = self._session.execute(
+            select(DeploymentPlan.project_version_id, Deployment.action)
+            .join(
+                DeploymentPlan,
+                (DeploymentPlan.id == Deployment.plan_id)
+                & (DeploymentPlan.partner_id == Deployment.partner_id),
+            )
+            .where(
+                Deployment.partner_id == pid,
+                DeploymentPlan.project_version_id.in_(ids),
+                Deployment.status == JobStatus.SUCCEEDED.value,
+            )
+            .order_by(Deployment.created_at, Deployment.id)
+        ).all()
+        last_action: dict[uuid.UUID, str] = {}
+        for version_id, action in deployments:
+            last_action[version_id] = action
+        applied = {v for v, a in last_action.items() if a == DeploymentAction.APPLY.value}
+
+        out: dict[uuid.UUID, list[VersionFacts]] = {}
+        for v in versions:
+            out.setdefault(v.project_id, []).append(
+                VersionFacts(
+                    number=v.number,
+                    parameters=v.parameters_json,
+                    tools_passed=frozenset(passed.get(v.id, ())),
+                    parity_passed=v.id in parity,
+                    sandbox_applied=v.id in applied,
+                )
+            )
+        return out
 
 
 class AuditEventRepository(IdRepository[AuditEvent]):
