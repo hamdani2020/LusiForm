@@ -12,3 +12,20 @@ export function timeAgo(iso: string, now: Date = new Date()): string {
   if (days < 7) return `${days}d ago`;
   return then.toISOString().slice(0, 10);
 }
+
+/** "Sep 12, 2025, 11:28 UTC". Always UTC, so the same version reads the same for everyone. */
+export function formatUtc(iso: string): string {
+  const d = new Date(iso);
+  const date = d.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const time = d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
+  return `${date}, ${time} UTC`;
+}

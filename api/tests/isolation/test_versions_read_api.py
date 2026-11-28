@@ -21,6 +21,7 @@ def test_list_is_newest_first_and_open_returns_stored_values(world: World) -> No
     assert rows[0]["template_version"] == "99.1.0"
     assert rows[0]["status"] == "draft"
     assert rows[0]["created_by"] == str(world.a[Role.CONSULTANT].ctx.user_id)
+    assert rows[0]["created_by_name"].endswith("consultant")  # the display name
     assert "intake" not in rows[0]
 
     opened = client.get(f"/api/projects/{pid}/versions/{first['id']}", headers=h)

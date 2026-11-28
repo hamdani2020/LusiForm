@@ -12,6 +12,8 @@ import { StatusCard } from "@/components/StatusCard";
 import { Button } from "@/components/ui/button";
 import { IntakePage } from "@/pages/IntakePage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
+import { VersionHistoryPage } from "@/pages/VersionHistoryPage";
+import { VersionPage } from "@/pages/VersionPage";
 
 type MeState =
   | { status: "loading" }
@@ -54,6 +56,14 @@ function SignedIn() {
             <Route
               path="/projects/:projectId/intake"
               element={<IntakePage me={state.me} onSignOut={signOut} />}
+            />
+            <Route
+              path="/projects/:projectId/versions"
+              element={<VersionHistoryPage me={state.me} onSignOut={signOut} />}
+            />
+            <Route
+              path="/projects/:projectId/versions/:versionId"
+              element={<VersionPage me={state.me} onSignOut={signOut} />}
             />
             {/* Unknown paths, including the sign-in callback URL, go to the project list. */}
             <Route path="*" element={<Navigate to="/" replace />} />

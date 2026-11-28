@@ -87,7 +87,14 @@ describe("empty state", () => {
   it("creates the project with an idempotency key", async () => {
     const created = project(1, "draft", { name: "Checkout", customer_name: "Acme" });
     const ff = fakeFetch({
-      projects: (call) => (call.init?.method === "POST" ? json(created, 201) : json([])),
+      projects: (call) => {
+        if (call.init?.method === "POST") return json(created, 201);
+        if (call.url.endsWith("/intake")) {
+          return json({ intake: { region: "eu-west-1" }, dismissed_suggestions: [] });
+        }
+        if (call.url.endsWith(`/api/projects/${created.id}`)) return json(created);
+        return json([]);
+      },
     });
     await signInThroughCallback(ff.fn);
     await userEvent.click((await screen.findAllByRole("button", { name: "New project" }))[0]);
@@ -107,7 +114,11 @@ describe("empty state", () => {
     });
     const headers = post?.init?.headers as Record<string, string>;
     expect(headers["Idempotency-Key"]).toMatch(/^[0-9a-f-]{36}$/);
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // After creating, the consultant lands on the new project's intake.
+    expect(
+      await screen.findByRole("heading", { name: "Stage 1 of 8: Intake" }),
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe(`/projects/${created.id}/intake`);
   });
 });
 

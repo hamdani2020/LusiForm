@@ -43,6 +43,7 @@ class VersionSummary(BaseModel):
     status: Status
     source_version_id: uuid.UUID | None
     created_by: uuid.UUID
+    created_by_name: str | None  # display name, else email; None if the user is gone
     created_at: datetime
 
 
@@ -56,7 +57,21 @@ def version_statuses(repos: TenantRepositories, project_id: uuid.UUID) -> dict[i
     return {f.number: version_status(f) for f in repos.status_facts.for_project(project_id)}
 
 
-def _summary_fields(version: Any, template: Any, status: Status) -> dict[str, Any]:
+def creator_names(repos: TenantRepositories, versions: Any) -> dict[uuid.UUID, str | None]:
+    """Display name (else email) of each distinct creator, looked up once per user."""
+    names: dict[uuid.UUID, str | None] = {}
+    for user_id in {v.created_by for v in versions}:
+        try:
+            user = repos.users.get(user_id)
+            names[user_id] = user.display_name or user.email
+        except NotFound:
+            names[user_id] = None
+    return names
+
+
+def _summary_fields(
+    version: Any, template: Any, status: Status, creator: str | None
+) -> dict[str, Any]:
     return {
         "id": version.id,
         "project_id": version.project_id,
@@ -67,19 +82,22 @@ def _summary_fields(version: Any, template: Any, status: Status) -> dict[str, An
         "status": status,
         "source_version_id": version.source_version_id,
         "created_by": version.created_by,
+        "created_by_name": creator,
         "created_at": version.created_at,
     }
 
 
-def version_summary(version: Any, template: Any, status: Status) -> VersionSummary:
+def version_summary(
+    version: Any, template: Any, status: Status, creator: str | None
+) -> VersionSummary:
     """`version` and `template` are repository rows (`ProjectVersion`, `TemplateVersion`)."""
-    return VersionSummary(**_summary_fields(version, template, status))
+    return VersionSummary(**_summary_fields(version, template, status, creator))
 
 
-def version_out(version: Any, template: Any, status: Status) -> VersionOut:
+def version_out(version: Any, template: Any, status: Status, creator: str | None) -> VersionOut:
     """Full version: intake and parameters exactly as stored."""
     return VersionOut(
-        **_summary_fields(version, template, status),
+        **_summary_fields(version, template, status, creator),
         intake=version.intake_json,
         parameters=version.parameters_json,
     )
@@ -156,7 +174,12 @@ def cut_version(
             "template_version": template.version,
         },
     )
-    return version_out(version, template, version_statuses(repos, project_id)[version.number])
+    return version_out(
+        version,
+        template,
+        version_statuses(repos, project_id)[version.number],
+        creator_names(repos, [version])[version.created_by],
+    )
 
 
 @router.post("", status_code=201, response_model=VersionOut)
@@ -187,8 +210,11 @@ def list_versions(
             tid: repos.templates.get(tid) for tid in {v.template_version_id for v in versions}
         }
         statuses = version_statuses(repos, project_id)
+        names = creator_names(repos, versions)
         return [
-            version_summary(v, templates[v.template_version_id], statuses[v.number])
+            version_summary(
+                v, templates[v.template_version_id], statuses[v.number], names[v.created_by]
+            )
             for v in versions
         ]
 
@@ -252,9 +278,20 @@ def compare_versions(
         va = repos.project_versions.get_for_project(project_id, a)
         vb = repos.project_versions.get_for_project(project_id, b)
         statuses = version_statuses(repos, project_id)
+        names = creator_names(repos, [va, vb])
         return VersionCompare(
-            a=version_summary(va, repos.templates.get(va.template_version_id), statuses[va.number]),
-            b=version_summary(vb, repos.templates.get(vb.template_version_id), statuses[vb.number]),
+            a=version_summary(
+                va,
+                repos.templates.get(va.template_version_id),
+                statuses[va.number],
+                names[va.created_by],
+            ),
+            b=version_summary(
+                vb,
+                repos.templates.get(vb.template_version_id),
+                statuses[vb.number],
+                names[vb.created_by],
+            ),
             intake=diff_fields(va.intake_json, vb.intake_json),
             parameters=diff_fields(va.parameters_json, vb.parameters_json),
         )
@@ -274,6 +311,7 @@ def get_version(
             version,
             repos.templates.get(version.template_version_id),
             version_statuses(repos, project_id)[version.number],
+            creator_names(repos, [version])[version.created_by],
         )
 
 
@@ -344,7 +382,12 @@ def edit_parameters(
         },
     )
     return ParametersEdited(
-        version=version_out(version, template, version_statuses(repos, project_id)[version.number]),
+        version=version_out(
+            version,
+            template,
+            version_statuses(repos, project_id)[version.number],
+            creator_names(repos, [version])[version.created_by],
+        ),
         changed=[{"parameter": c.field, "from": c.old, "to": c.new} for c in changes],
     )
 

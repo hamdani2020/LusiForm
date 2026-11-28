@@ -1,4 +1,5 @@
 import type { Api } from "./client";
+import type { Version } from "./versions";
 
 /** Response of GET and PUT /api/projects/{id}/intake. */
 export interface IntakeDraft {
@@ -22,24 +23,6 @@ export function fetchIntake(api: Api, projectId: string): Promise<IntakeDraft> {
 
 export function saveIntake(api: Api, projectId: string, body: IntakeSave): Promise<IntakeDraft> {
   return api.put<IntakeDraft>(`/api/projects/${projectId}/intake`, body);
-}
-
-/** A project version as returned by the versions endpoints. */
-export interface VersionSummary {
-  id: string;
-  project_id: string;
-  number: number;
-  label: string;
-  template_version: string;
-  status: string;
-  source_version_id: string | null;
-  created_by: string;
-  created_at: string;
-}
-
-export interface Version extends VersionSummary {
-  intake: Record<string, unknown>;
-  parameters: Record<string, unknown>;
 }
 
 export function createVersion(api: Api, projectId: string): Promise<Version> {

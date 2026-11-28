@@ -160,8 +160,8 @@ Superseded screens (safe to delete in Stitch during cleanup):
       agent disabled. The agent itself is built in the agent-and-admin spec.
     - _Requirements: NFR 2_
 
-- [ ] 11. Build the Version History screen
-  - [ ] 11.1 History and compare
+- [x] 11. Build the Version History screen
+  - [x] 11.1 History and compare
     - Build from screen `a5464dc6...`: version list with status badges, open a
       version, compare two versions with a diff table, and the immutability note.
     - _Requirements: 6.1, 6.2, 6.3, 6.4_

@@ -14,7 +14,7 @@ interface ProjectWorkspaceProps {
   me: Me;
   onSignOut: () => void;
   project: Project;
-  /** 1 to 8, the stage this page belongs to. */
+  /** 1 to 8, the stage this page belongs to, or 0 for project-level pages such as version history. */
   stage: number;
   footer?: ReactNode;
   children: ReactNode;
