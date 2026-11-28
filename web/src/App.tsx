@@ -10,6 +10,7 @@ import { useAuth } from "@/auth/context";
 import { AppShell } from "@/components/AppShell";
 import { StatusCard } from "@/components/StatusCard";
 import { Button } from "@/components/ui/button";
+import { IntakePage } from "@/pages/IntakePage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 
 type MeState =
@@ -49,6 +50,10 @@ function SignedIn() {
                   <ProjectsPage />
                 </AppShell>
               }
+            />
+            <Route
+              path="/projects/:projectId/intake"
+              element={<IntakePage me={state.me} onSignOut={signOut} />}
             />
             {/* Unknown paths, including the sign-in callback URL, go to the project list. */}
             <Route path="*" element={<Navigate to="/" replace />} />

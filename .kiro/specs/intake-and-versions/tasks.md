@@ -142,20 +142,20 @@ Superseded screens (safe to delete in Stitch during cleanup):
       explainer, dialog with name, customer, region, and read-only template.
     - _Requirements: 1.1, 1.2, 1.5, 1.6_
 
-- [ ] 10. Build the Intake screen
-  - [ ] 10.1 Intake form
+- [x] 10. Build the Intake screen
+  - [x] 10.1 Intake form
     - Build from screen `c43ed815...`: six section cards, form validation from
       the exported JSON Schema, read-only region, required-field progress, error
       text tied to fields.
     - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.5_
-  - [ ] 10.2 Autosave and actions
+  - [x] 10.2 Autosave and actions
     - Debounced autosave with last-saved indicator, "Save draft", and "Create
       version and continue" disabled until all required fields are valid.
     - _Requirements: 2.5, 2.6, 4.1_
-  - [ ] 10.3 Inline AZ suggestion
+  - [x] 10.3 Inline AZ suggestion
     - Accept and Dismiss, persisted to the draft.
     - _Requirements: 3.4_
-  - [ ] 10.4 Assistant panel placeholder
+  - [x] 10.4 Assistant panel placeholder
     - Collapsible panel with "Hide assistant"; the form works fully with the
       agent disabled. The agent itself is built in the agent-and-admin spec.
     - _Requirements: NFR 2_

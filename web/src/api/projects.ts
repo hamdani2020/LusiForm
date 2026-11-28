@@ -34,6 +34,10 @@ export function listProjects(api: Api, owner: Owner): Promise<Project[]> {
   return api.get<Project[]>(`/api/projects?${params}`);
 }
 
+export function fetchProject(api: Api, id: string): Promise<Project> {
+  return api.get<Project>(`/api/projects/${id}`);
+}
+
 export function createProject(api: Api, input: NewProject): Promise<Project> {
   return api.post<Project>("/api/projects", input);
 }
