@@ -26,7 +26,8 @@ modules/
   rds/              PostgreSQL 16: KMS, TLS only, backups, managed master password
   cognito/          user pool, hosted login domain, public web client (code + PKCE)
   artifact-bucket/  S3 artifacts: private, KMS, versioned, TLS only
-  job-queue/        SQS jobs + dead-letter queue: KMS, TLS only
+  job-queue/        SQS jobs and results queues, each with a dead-letter queue: KMS, TLS only.
+                    Jobs go API to worker (three receives, then the DLQ); results go worker to API
   ecr/              image repositories: immutable tags, scan on push
   alb/              API load balancer: HTTPS in, HTTPS to targets, HTTP redirects
   ecs-cluster/      the cluster

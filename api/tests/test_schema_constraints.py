@@ -444,10 +444,14 @@ def test_tenant_tables_have_partner_fk_and_uuid_pks(migrated_engine: Engine) -> 
         cols = {c["name"]: c for c in insp.get_columns(table)}
         pk = insp.get_pk_constraint(table)["constrained_columns"]
         for name in pk:
-            if name != "role":
+            # user_roles keys on role; price_cache is a lookup keyed by what it caches.
+            if name != "role" and table != "price_cache":
                 assert str(cols[name]["type"]) == "UUID", f"{table}.{name}"
-        if table == "template_versions":  # platform-global
+        if table in {"template_versions", "price_cache"}:  # platform-global
             assert "partner_id" not in cols
+            continue
+        if table == "assumption_defaults":  # NULL partner_id is the platform default row
+            assert cols["partner_id"]["nullable"]
             continue
         if table == "partners":  # the tenant root itself
             continue

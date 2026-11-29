@@ -29,6 +29,7 @@ locals {
     { name = "COGNITO_USER_POOL_ID", value = var.cognito.user_pool_id },
     { name = "COGNITO_APP_CLIENT_ID", value = var.cognito.web_client_id },
     { name = "JOB_QUEUE_URL", value = var.job_queue.url },
+    { name = "RESULT_QUEUE_URL", value = var.result_queue.url },
     { name = "ARTIFACT_BUCKET", value = var.artifact_bucket.name },
   ])
 

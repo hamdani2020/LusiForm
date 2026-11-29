@@ -123,9 +123,11 @@ which fails `terraform fmt -check`). The context is:
 | `project_name`, `customer_name` | display text, already escaped for Markdown; used in `README.md` only |
 | `modules` | the parameters nested by module, for example `modules.compute.min_tasks` |
 
-`tests/reference_render.py` is a test-only implementation of this contract. The real
-renderer in the generation-pipeline spec must match its output byte for byte, and its
-golden tests replace the helper.
+The real renderer is `worker/app/render.py` (built from the architecture graph in
+`worker/app/graph.py`). `tests/reference_render.py` is only an adapter over it that keeps the
+call shape the template tests use, so every template test runs the code that ships. The
+golden files below were written by an earlier standalone reference renderer, and the worker's
+`tests/test_render.py` proves the real renderer matches them byte for byte.
 
 ## Resource inventory
 
@@ -208,7 +210,7 @@ assumptions that only a real apply can confirm.
   and `maximum` (the ends of every range), and `az1` and `az2` (mid-range sizing in one and
   two zones). Each also fixes the region, the name prefix, and the display names, so a render
   depends on nothing else.
-- `golden/<name>/` the rendered root files exactly as the reference renderer writes them, and
+- `golden/<name>/` the rendered root files exactly as the renderer writes them, and
   `manifest.json` with the SHA-256 of every rendered file. Module files are copied unchanged
   from `modules/`, so their hashes pin them without storing five copies. Any difference fails.
 - `insecure/` a deliberately insecure project (unencrypted public database, wildcard IAM,

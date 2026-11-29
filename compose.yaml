@@ -76,6 +76,10 @@ services:
     environment:
       <<: *python-env
       SERVICE_NAME: lusiform-api
+      # Created by docker/localstack/init-aws.sh.
+      JOB_QUEUE_NAME: lusiform-jobs-local
+      RESULT_QUEUE_NAME: lusiform-results-local
+      ARTIFACT_BUCKET: lusiform-artifacts-local
       # Cognito (real pool; not emulated locally). Unset means protected routes return 503.
       COGNITO_REGION: ${COGNITO_REGION:-}
       COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
@@ -115,6 +119,7 @@ services:
       SERVICE_NAME: lusiform-worker
       # Created by docker/localstack/init-aws.sh. The worker never gets DATABASE_URL.
       JOB_QUEUE_NAME: lusiform-jobs-local
+      RESULT_QUEUE_NAME: lusiform-results-local
       ARTIFACT_BUCKET: lusiform-artifacts-local
     volumes:
       - ./worker:/app/worker

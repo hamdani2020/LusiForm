@@ -7,6 +7,7 @@ locals {
     { name = "AWS_REGION", value = local.region },
     { name = "SERVICE_NAME", value = "lusiform-worker" },
     { name = "JOB_QUEUE_URL", value = var.job_queue.url },
+    { name = "RESULT_QUEUE_URL", value = var.result_queue.url },
     { name = "ARTIFACT_BUCKET", value = var.artifact_bucket.name },
   ]
 }

@@ -5,6 +5,7 @@ Handlers never receive a raw session. They open a unit of work with a
 success and rolls back on error. The engine and session factory are private.
 """
 
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -12,8 +13,15 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import ApiSettings
-from app.context import RequestContext
+from app.context import SYSTEM_USER_ID, RequestContext
 from app.data.bootstrap import BootstrapResult, bootstrap_platform_operator
+from app.data.generation import (
+    ArchitectureGraphRepository,
+    ArtifactRepository,
+    GenerationJobRepository,
+    OutboxRepository,
+    SystemRepositories,
+)
 from app.data.identity import Identity, resolve_identity
 from app.data.repositories import (
     AuditEventRepository,
@@ -44,6 +52,10 @@ class TenantRepositories:
         self.project_versions = ProjectVersionRepository(ctx, session)
         self.templates = TemplateCatalogRepository(ctx, session)
         self.status_facts = StatusFactsRepository(ctx, session)
+        self.generation_jobs = GenerationJobRepository(ctx, session)
+        self.outbox = OutboxRepository(ctx, session)
+        self.architecture_graphs = ArchitectureGraphRepository(ctx, session)
+        self.artifacts = ArtifactRepository(ctx, session)
         self.audit_events = AuditEventRepository(ctx, session)
         self.idempotency_keys = IdempotencyKeyRepository(ctx, session)
         self.partner = CurrentPartnerRepository(ctx, session)
@@ -72,6 +84,32 @@ class Database:
 
     @contextmanager
     def tenant(self, ctx: RequestContext) -> Iterator[TenantRepositories]:
+        with self._sessions() as session, session.begin():
+            yield TenantRepositories(ctx, session)
+
+    @contextmanager
+    def system(self) -> Iterator[SystemRepositories]:
+        """Cross-partner access for background components (outbox publisher, result consumer).
+
+        Never used by a route: there is no user behind it. A test fails if a router calls it.
+        """
+        with self._sessions() as session, session.begin():
+            yield SystemRepositories(session)
+
+    @contextmanager
+    def system_tenant(self, partner_id: uuid.UUID) -> Iterator[TenantRepositories]:
+        """Ordinary tenant repositories for one partner, with no user (audit actor is empty).
+
+        `partner_id` must come from the database (for example `JobDirectoryRepository`),
+        never from a queue message.
+        """
+        ctx = RequestContext(
+            user_id=SYSTEM_USER_ID,
+            partner_id=partner_id,
+            roles=frozenset(),
+            request_id="system",
+            system=True,
+        )
         with self._sessions() as session, session.begin():
             yield TenantRepositories(ctx, session)
 

@@ -1,6 +1,7 @@
 """All ORM models. Import this package to register every table on `Base.metadata`."""
 
 from app.data.models.base import Base
+from app.data.models.generation import AssumptionDefault, OutboxMessage, PriceCacheEntry
 from app.data.models.idempotency import IdempotencyKey
 from app.data.models.sandbox import (
     ArchitectureGraph,
@@ -23,6 +24,7 @@ from app.data.models.versions import (
 )
 
 __all__ = [
+    "AssumptionDefault",
     "ArchitectureGraph",
     "Artifact",
     "AssumptionSet",
@@ -35,8 +37,10 @@ __all__ = [
     "GenerationJob",
     "IdempotencyKey",
     "IntakeDraft",
+    "OutboxMessage",
     "Partner",
     "PlanApproval",
+    "PriceCacheEntry",
     "Project",
     "ProjectVersion",
     "SandboxAccount",

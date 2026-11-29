@@ -71,6 +71,14 @@ variable "job_queue" {
   })
 }
 
+variable "result_queue" {
+  description = "Worker -> API results queue. The worker may only send to it."
+  type = object({
+    url = string
+    arn = string
+  })
+}
+
 variable "artifact_bucket" {
   type = object({
     name = string

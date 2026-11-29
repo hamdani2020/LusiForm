@@ -78,7 +78,7 @@ resource "aws_iam_role_policy" "execution" {
 
 resource "aws_iam_role" "task" {
   name               = "${var.name_prefix}-worker-task"
-  description        = "Worker application: artifact bucket and job queue only"
+  description        = "Worker application: artifact bucket, job queue and results queue only"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
 
@@ -93,6 +93,11 @@ data "aws_iam_policy_document" "task" {
       "sqs:GetQueueAttributes",
     ]
     resources = [var.job_queue.arn]
+  }
+  statement {
+    sid       = "PublishResults"
+    actions   = ["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
+    resources = [var.result_queue.arn]
   }
   statement {
     sid       = "ListArtifacts"

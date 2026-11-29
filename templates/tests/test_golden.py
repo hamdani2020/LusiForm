@@ -3,7 +3,7 @@
 The same fixture and template version must render byte for byte the same project, anywhere.
 The golden files store that output; any difference fails, so a change to the output is always
 a visible, reviewed diff. The generation-pipeline renderer's golden tests replace the
-reference renderer used here and must match these files.
+renderer used here and must match these files.
 
 If a test fails after an intended change, regenerate and review the diff:
 
@@ -93,7 +93,10 @@ def test_the_output_does_not_depend_on_the_environment(
                 "LANG": lang,
                 "LC_ALL": lang,
                 "PYTHONHASHSEED": seed,
-                "PYTHONPATH": f"{TESTS_DIR}{os.pathsep}{TEMPLATES_ROOT}",
+                # The renderer is the worker package (see reference_render.py).
+                "PYTHONPATH": os.pathsep.join(
+                    [str(TESTS_DIR), str(TEMPLATES_ROOT), str(TEMPLATES_ROOT.parent / "worker")]
+                ),
             }
         )
         done = subprocess.run(  # noqa: S603

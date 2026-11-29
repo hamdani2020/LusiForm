@@ -29,6 +29,7 @@ class FakeQueue:
         self.batches = list(batches or [])
         self.receives: list[dict[str, Any]] = []
         self.deletes: list[dict[str, Any]] = []
+        self.visibility_changes: list[dict[str, Any]] = []
         self.url_lookups: list[dict[str, Any]] = []
         self.errors: list[Exception] = []
         self.on_receive: Any = None
@@ -43,6 +44,9 @@ class FakeQueue:
 
     def delete_message(self, **kwargs: Any) -> None:
         self.deletes.append(kwargs)
+
+    def change_message_visibility(self, **kwargs: Any) -> None:
+        self.visibility_changes.append(kwargs)
 
     def get_queue_url(self, **kwargs: Any) -> Mapping[str, Any]:
         self.url_lookups.append(kwargs)
@@ -118,7 +122,12 @@ def test_polls_the_queue_with_long_polling() -> None:
     queue = FakeQueue()
     Worker(settings(poll_wait_seconds=20, max_messages=5), queue).poll_once()
     assert queue.receives == [
-        {"QueueUrl": QUEUE_URL, "MaxNumberOfMessages": 5, "WaitTimeSeconds": 20}
+        {
+            "QueueUrl": QUEUE_URL,
+            "MaxNumberOfMessages": 5,
+            "WaitTimeSeconds": 20,
+            "AttributeNames": ["ApproximateReceiveCount"],
+        }
     ]
 
 
@@ -259,3 +268,62 @@ def test_main_wires_settings_client_and_loop(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(worker_main, "install_signal_handlers", lambda stop: stop.set())
     worker_main.main()  # returns because the stop flag is already set
     assert os.environ["JOB_QUEUE_URL"] == QUEUE_URL
+
+
+# --- retries and handlers that leave the message ---
+
+
+def test_a_retry_hides_the_message_for_the_backoff_and_does_not_delete_it() -> None:
+    from app.jobs import RetryLater
+
+    def handler(job: Job) -> None:
+        raise RetryLater(40)
+
+    queue = FakeQueue([[message(job_body("generate"))]])
+    Worker(settings(), queue, {"generate": handler}).poll_once()
+    assert queue.deletes == []
+    assert queue.visibility_changes == [
+        {"QueueUrl": QUEUE_URL, "ReceiptHandle": "rh-1", "VisibilityTimeout": 40}
+    ]
+
+
+def test_leave_on_queue_neither_deletes_nor_changes_visibility() -> None:
+    from app.jobs import LeaveOnQueue
+
+    def handler(job: Job) -> None:
+        raise LeaveOnQueue("give up")
+
+    queue = FakeQueue([[message(job_body("generate"))]])
+    Worker(settings(), queue, {"generate": handler}).poll_once()
+    assert queue.deletes == []
+    assert queue.visibility_changes == []
+
+
+def test_the_delivery_count_reaches_the_handler() -> None:
+    seen: list[int] = []
+
+    def handler(job: Job) -> None:
+        seen.append(job.receive_count)
+
+    first = message(job_body("generate"), 1)
+    third = {**message(job_body("generate"), 2), "Attributes": {"ApproximateReceiveCount": "3"}}
+    Worker(settings(), FakeQueue([[first, third]]), {"generate": handler}).poll_once()
+    assert seen == [1, 3]
+
+
+def test_a_crashing_handler_leaves_its_message_and_the_worker_goes_on(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def handler(job: Job) -> None:
+        raise RuntimeError("SECRET-NOTE inside the exception text")
+
+    queue = FakeQueue([[message(job_body("generate"), 1), message(job_body("other"), 2)]])
+    done: list[str] = []
+    Worker(
+        settings(), queue, {"generate": handler, "other": lambda j: done.append(j.type)}
+    ).poll_once()
+    assert done == ["other"]
+    assert [d["ReceiptHandle"] for d in queue.deletes] == ["rh-2"]
+    out = capsys.readouterr().out
+    assert "RuntimeError" in out
+    assert "SECRET-NOTE" not in out

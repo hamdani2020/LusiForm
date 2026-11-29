@@ -461,7 +461,7 @@ class AuditEventRepository(IdRepository[AuditEvent]):
         after: dict[str, Any] | None = None,
     ) -> AuditEvent:
         return self._add(
-            actor_user_id=self._ctx.user_id,
+            actor_user_id=None if self._ctx.system else self._ctx.user_id,
             action=action,
             target_type=target_type,
             target_id=target_id,
@@ -640,7 +640,7 @@ class OperatorAuditRepository(OperatorRepository):
     ) -> AuditEvent:
         row = AuditEvent(
             partner_id=partner_id or self._ctx.partner_id,
-            actor_user_id=self._ctx.user_id,
+            actor_user_id=None if self._ctx.system else self._ctx.user_id,
             action=action,
             target_type=target_type,
             target_id=target_id,

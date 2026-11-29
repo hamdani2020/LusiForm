@@ -103,6 +103,14 @@ variable "job_queue" {
   })
 }
 
+variable "result_queue" {
+  description = "Worker -> API results queue. The API is its only consumer."
+  type = object({
+    url = string
+    arn = string
+  })
+}
+
 variable "artifact_bucket" {
   type = object({
     name = string

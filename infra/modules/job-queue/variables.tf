@@ -13,7 +13,19 @@ variable "visibility_timeout_seconds" {
 }
 
 variable "max_receive_count" {
-  description = "Receives before a job moves to the dead-letter queue."
+  description = "Receives before a job moves to the dead-letter queue. Three: the worker retries a transient failure twice, then reports a failed result on the third attempt."
+  type        = number
+  default     = 3
+}
+
+variable "results_visibility_timeout_seconds" {
+  description = "How long a received result stays hidden from other consumers. Longer than one result takes to apply."
+  type        = number
+  default     = 60
+}
+
+variable "results_max_receive_count" {
+  description = "Receives before a result moves to the results dead-letter queue."
   type        = number
   default     = 5
 }

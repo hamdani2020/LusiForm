@@ -144,6 +144,10 @@ module "api_service" {
     url = module.job_queue.url
     arn = module.job_queue.arn
   }
+  result_queue = {
+    url = module.job_queue.results_url
+    arn = module.job_queue.results_arn
+  }
   artifact_bucket = {
     name = module.artifact_bucket.bucket
     arn  = module.artifact_bucket.arn
@@ -168,6 +172,10 @@ module "worker_service" {
   job_queue = {
     url = module.job_queue.url
     arn = module.job_queue.arn
+  }
+  result_queue = {
+    url = module.job_queue.results_url
+    arn = module.job_queue.results_arn
   }
   artifact_bucket = {
     name = module.artifact_bucket.bucket

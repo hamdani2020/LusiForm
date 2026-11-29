@@ -83,7 +83,7 @@ resource "aws_iam_role_policy" "execution" {
 
 resource "aws_iam_role" "task" {
   name               = "${var.name_prefix}-api-task"
-  description        = "API application: enqueue jobs, read artifacts"
+  description        = "API application: enqueue jobs, consume results, read artifacts and prices"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
 
@@ -92,6 +92,22 @@ data "aws_iam_policy_document" "task" {
     sid       = "EnqueueJobs"
     actions   = ["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
     resources = [var.job_queue.arn]
+  }
+  statement {
+    sid = "ConsumeResults"
+    actions = [
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:ChangeMessageVisibility",
+      "sqs:GetQueueUrl",
+      "sqs:GetQueueAttributes",
+    ]
+    resources = [var.result_queue.arn]
+  }
+  statement {
+    sid       = "ReadPrices"
+    actions   = ["pricing:GetProducts"]
+    resources = ["*"] # the Pricing API has no resource-level permissions
   }
   statement {
     sid       = "ReadArtifacts"

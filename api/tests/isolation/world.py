@@ -95,6 +95,7 @@ def _build_party(engine: Engine, db: Database, name: str) -> Party:
         project = repos.projects.add(f"{name}-project")
         repos.intake_drafts.save(project.id, {"answers": f"{name} secret plans"})
         event = repos.audit_events.add(f"{name}.seed", "project", target_id=project.id)
+        job = repos.generation_jobs.create(seed.version_id)
         idem = repos.idempotency_keys.store(
             f"{name}-seed-key", "POST /api/projects", "e" * 64, 201, {"id": f"{name} stored"}
         )
@@ -107,6 +108,7 @@ def _build_party(engine: Engine, db: Database, name: str) -> Party:
         "version_id": str(seed.version_id),
         "plan_id": str(seed.plan_id),
         "sandbox_id": str(seed.sandbox_id),
+        "job_id": str(job.id),
         "audit_id": str(event.id),
         "idempotency_id": str(idem.id),
         "idempotency_key": idem.key,

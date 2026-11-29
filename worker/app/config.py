@@ -6,6 +6,8 @@ message payload. AWS credentials come from the ECS task role (or LocalStack's du
 credentials in local dev), never from these settings.
 """
 
+from pathlib import Path
+
 from lusiform_common import BaseAppSettings
 from pydantic import Field, model_validator
 
@@ -17,8 +19,21 @@ class WorkerSettings(BaseAppSettings):
     job_queue_url: str | None = None
     job_queue_name: str | None = None
 
-    # Artifact bucket the job handlers (later specs) write to. Not used by the loop itself.
+    # The results queue (worker -> API): the worker's only way to report back. URL or name.
+    result_queue_url: str | None = None
+    result_queue_name: str | None = None
+
+    # Artifact bucket the job handlers write to. Not used by the loop itself.
     artifact_bucket: str | None = None
+
+    # Template versions bundled with the image (`<dir>/<template>/<version>/`). The worker
+    # never fetches a template over the network.
+    templates_dir: Path = Path("/app/templates")
+
+    # Generation retries: a transient failure is retried up to `max_attempts` deliveries in
+    # all, waiting `retry_backoff_seconds`, then twice that, and so on, between them.
+    max_attempts: int = Field(default=3, ge=1, le=10)
+    retry_backoff_seconds: int = Field(default=30, ge=0, le=600)
 
     # Long polling: SQS holds the request open up to this many seconds (max 20).
     poll_wait_seconds: int = Field(default=20, ge=0, le=20)

@@ -6,6 +6,7 @@ finishes the current poll (at most `poll_wait_seconds`, 20 s by default, inside 
 stop timeout) and exits.
 """
 
+import dataclasses
 import signal
 import threading
 from collections.abc import Mapping
@@ -16,7 +17,16 @@ from botocore.exceptions import BotoCoreError, ClientError
 from lusiform_common import bind_log_context, clear_log_context, configure_logging, get_logger
 
 from app.config import WorkerSettings
-from app.jobs import HANDLERS, Handler, MalformedJob, Outcome, dispatch, parse
+from app.jobs import (
+    HANDLERS,
+    Handler,
+    LeaveOnQueue,
+    MalformedJob,
+    Outcome,
+    RetryLater,
+    dispatch,
+    parse,
+)
 
 log = get_logger("worker")
 
@@ -26,6 +36,7 @@ class QueueClient(Protocol):
 
     def receive_message(self, **kwargs: Any) -> Mapping[str, Any]: ...
     def delete_message(self, **kwargs: Any) -> Any: ...
+    def change_message_visibility(self, **kwargs: Any) -> Any: ...
     def get_queue_url(self, **kwargs: Any) -> Mapping[str, Any]: ...
 
 
@@ -42,6 +53,31 @@ def resolve_queue_url(settings: WorkerSettings, client: QueueClient) -> str:
         return settings.job_queue_url
     response = client.get_queue_url(QueueName=settings.job_queue_name)
     return str(response["QueueUrl"])
+
+
+def resolve_result_queue_url(settings: WorkerSettings, client: QueueClient) -> str:
+    if settings.result_queue_url:
+        return settings.result_queue_url
+    if not settings.result_queue_name:
+        raise RuntimeError("set RESULT_QUEUE_URL or RESULT_QUEUE_NAME")
+    response = client.get_queue_url(QueueName=settings.result_queue_name)
+    return str(response["QueueUrl"])
+
+
+def build_handlers(settings: WorkerSettings, client: QueueClient) -> dict[str, Handler]:
+    """The job handlers this worker runs: the registered ones plus generation."""
+    import boto3
+
+    from app.generation import JOB_TYPE, GenerationHandler
+
+    handlers = dict(HANDLERS)
+    handlers[JOB_TYPE] = GenerationHandler(
+        settings,
+        cast(Any, boto3.client("s3", region_name=settings.aws_region)),
+        cast(Any, client),
+        resolve_result_queue_url(settings, client),
+    )
+    return handlers
 
 
 class Worker:
@@ -75,6 +111,7 @@ class Worker:
             QueueUrl=self._queue_url,
             MaxNumberOfMessages=self._settings.max_messages,
             WaitTimeSeconds=self._settings.poll_wait_seconds,
+            AttributeNames=["ApproximateReceiveCount"],
         )
         messages = response.get("Messages", [])
         for message in messages:
@@ -92,7 +129,42 @@ class Worker:
                     "malformed job message left on queue", message_id=message_id, reason=str(exc)
                 )
                 return
-            outcome = dispatch(job, self._handlers)
+            count = int(message.get("Attributes", {}).get("ApproximateReceiveCount", 1))
+            job = dataclasses.replace(job, receive_count=count)
+            try:
+                outcome = dispatch(job, self._handlers)
+            except RetryLater as retry:
+                # A transient failure: hide the message for a back-off, then it is delivered again.
+                self._client.change_message_visibility(
+                    QueueUrl=self._queue_url,
+                    ReceiptHandle=message["ReceiptHandle"],
+                    VisibilityTimeout=retry.delay_seconds,
+                )
+                log.warning(
+                    "job will be retried",
+                    job_type=job.type,
+                    job_id=str(job.job_id),
+                    attempt=count,
+                    delay_seconds=retry.delay_seconds,
+                )
+                return
+            except LeaveOnQueue:
+                log.warning(
+                    "job left on queue",
+                    job_type=job.type,
+                    job_id=str(job.job_id),
+                    attempt=count,
+                )
+                return
+            except Exception as exc:  # noqa: BLE001 - one bad job must not stop the worker
+                # Only the exception type is logged: its text could carry job data.
+                log.error(
+                    "job handler crashed; left on queue",
+                    job_type=job.type,
+                    job_id=str(job.job_id),
+                    error=type(exc).__name__,
+                )
+                return
             if outcome is Outcome.UNKNOWN_TYPE:
                 log.warning(
                     "no handler for job type; left on queue",
@@ -123,7 +195,8 @@ def main() -> None:
     configure_logging(settings.service_name, settings.log_level)
     stop = threading.Event()
     install_signal_handlers(stop)
-    Worker(settings, sqs_client(settings)).run(stop)
+    client = sqs_client(settings)
+    Worker(settings, client, build_handlers(settings, client)).run(stop)
 
 
 if __name__ == "__main__":

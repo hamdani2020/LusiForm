@@ -38,6 +38,24 @@ class ApiSettings(BaseAppSettings):
             return (TemplateStatus.PUBLISHED, TemplateStatus.DRAFT)
         return (TemplateStatus.PUBLISHED,)
 
+    # Queues and the artifact bucket (generation pipeline). Give a URL, or a name to resolve.
+    # With neither queue set, the background publisher and result consumer do not start.
+    job_queue_url: str | None = None
+    job_queue_name: str | None = None
+    result_queue_url: str | None = None
+    result_queue_name: str | None = None
+    artifact_bucket: str | None = None
+    # How often the outbox publisher looks for new messages, and the result consumer's long poll.
+    outbox_poll_seconds: float = Field(default=2.0, gt=0, le=60)
+    result_poll_wait_seconds: int = Field(default=10, ge=0, le=20)
+
+    @property
+    def background_enabled(self) -> bool:
+        """Run the outbox publisher and result consumer: only when both queues are configured."""
+        return bool(self.job_queue_url or self.job_queue_name) and bool(
+            self.result_queue_url or self.result_queue_name
+        )
+
     # Cognito (used by auth in task 5). Not secrets.
     cognito_region: str | None = None
     cognito_user_pool_id: str | None = None

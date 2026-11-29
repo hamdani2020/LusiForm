@@ -28,6 +28,13 @@ output "job_queue" {
   }
 }
 
+output "result_queue" {
+  value = {
+    url     = module.job_queue.results_url
+    dlq_url = module.job_queue.results_dlq_url
+  }
+}
+
 output "artifact_bucket" {
   value = module.artifact_bucket.bucket
 }

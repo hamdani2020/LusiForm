@@ -26,70 +26,70 @@ Superseded screens (safe to delete in Stitch during cleanup):
 `00ae7677973e4f178a183bbe3f21b80f` (old Stale State),
 `358795662daf4a87b83b012caec8063d` (old Estimate).
 
-- [ ] 1. Extend the schema
-  - [ ] 1.1 Add the new tables
+- [x] 1. Extend the schema
+  - [x] 1.1 Add the new tables
     - `outbox` (job publication), `assumption_defaults` (nullable `partner_id`,
       seeded with one platform default), and `price_cache` (platform-global).
     - _Requirements: 1.1, 5.7, 6.1_
-  - [ ] 1.2 Write migration tests
+  - [x] 1.2 Write migration tests
     - Round trip; the platform default row exists; `price_cache` has no
       `partner_id`.
     - _Requirements: 5.7, 6.1_
 
-- [ ] 2. Build the architecture graph
-  - [ ] 2.1 Define the graph model and canonical serializer
+- [x] 2. Build the architecture graph
+  - [x] 2.1 Define the graph model and canonical serializer
     - Groups, nodes, edges, hidden resources, and module inputs as in
       `design.md`; sorted keys and arrays, no timestamps, SHA-256 of the bytes.
     - _Requirements: 2.2, 2.4_
-  - [ ] 2.2 Implement the graph builder
+  - [x] 2.2 Implement the graph builder
     - A pure function of the template inventory and parameters; `az_count`
       controls NAT and standby nodes; one node per Terraform resource address;
       supporting resources listed in `hidden`.
     - _Requirements: 2.1, 2.3_
-  - [ ] 2.3 Write graph tests
+  - [x] 2.3 Write graph tests
     - Output per template fixture; one node per address with no extras; both
       `az_count` variants; identical bytes across runs.
     - _Requirements: 2.1, 2.2, 2.3, 2.4_
 
-- [ ] 3. Build the renderer
-  - [ ] 3.1 Implement `render(graph, template_dir)`
+- [x] 3. Build the renderer
+  - [x] 3.1 Implement `render(graph, template_dir)`
     - Jinja2 with strict undefined, no time, environment, or randomness; module
       inputs read from the graph; variables and tfvars example written; README
       with escaped project and customer names and no notes.
     - _Requirements: 3.1, 3.2, 3.4_
-  - [ ] 3.2 Write the manifest
+  - [x] 3.2 Write the manifest
     - Template version, parameters, graph hash, and sorted file hashes.
     - _Requirements: 3.2, 3.3_
-  - [ ] 3.3 Write renderer tests
+  - [x] 3.3 Write renderer tests
     - Byte-equality with the `startup-template` golden fixtures (replacing its
       test-only helper); no timestamps; no notes; credential and account-ID scan.
     - _Requirements: 3.3, 3.4, 3.5_
 
-- [ ] 4. Build generation jobs
-  - [ ] 4.1 Enqueue with a transactional outbox
+- [x] 4. Build generation jobs
+  - [x] 4.1 Enqueue with a transactional outbox
     - Version creation inserts a `queued` job and an outbox row in one
       transaction; an outbox publisher sends to SQS after commit.
     - _Requirements: 1.1_
-  - [ ] 4.2 Generation request endpoint
+  - [x] 4.2 Generation request endpoint
     - `POST .../generate` returns an existing queued, running, or succeeded job,
       and creates a new one only after a failure. `GET /jobs/{id}` returns status
       and a safe error.
     - _Requirements: 1.2, 1.3_
-  - [ ] 4.3 Worker handler
+  - [x] 4.3 Worker handler
     - Load the bundled template version, build the graph, render, upload to the
       partner and version prefix, and publish started, succeeded, or failed
       results. Payload carries no notes or secrets.
     - _Requirements: 1.4, 1.6, 3.6_
-  - [ ] 4.4 Retries and dead-letter queue
+  - [x] 4.4 Retries and dead-letter queue
     - Three attempts with backoff for transient errors; then dead-letter and a
       failed result. Deterministic errors fail at once.
     - _Requirements: 1.5_
-  - [ ] 4.5 Result consumer in the API
+  - [x] 4.5 Result consumer in the API
     - Idempotent by job id; updates the job, inserts `architecture_graphs` and
       `artifacts`, writes audit rows, and calls `on_generation_succeeded` (the
       validation hook, a no-op until that spec).
     - _Requirements: 1.6, 3.6, 3.7, 8.3_
-  - [ ] 4.6 Write job tests
+  - [x] 4.6 Write job tests
     - Outbox delivery after a simulated crash; duplicate request; retry then
       dead-letter; redelivered result is harmless; payload contains no notes.
     - _Requirements: 1.1, 1.2, 1.4, 1.5_

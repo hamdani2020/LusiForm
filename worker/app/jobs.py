@@ -23,6 +23,8 @@ class Job:
     type: str
     job_id: uuid.UUID
     payload: Mapping[str, Any]
+    # How many times SQS has delivered this message (1 on the first delivery).
+    receive_count: int = 1
 
 
 class Outcome(StrEnum):
@@ -39,6 +41,22 @@ HANDLERS: dict[str, Handler] = {}
 
 class MalformedJob(ValueError):  # noqa: N818 - domain name
     """The message body is not a valid job envelope."""
+
+
+class LeaveOnQueue(Exception):  # noqa: N818 - control flow, not an error
+    """Raised by a handler to keep the message on the queue instead of deleting it.
+
+    The message becomes visible again after its visibility timeout. Once SQS has delivered it
+    `maxReceiveCount` times it moves to the dead-letter queue.
+    """
+
+
+class RetryLater(LeaveOnQueue):
+    """Leave the message and make it visible again after `delay_seconds` (a back-off)."""
+
+    def __init__(self, delay_seconds: int) -> None:
+        super().__init__(f"retry in {delay_seconds}s")
+        self.delay_seconds = delay_seconds
 
 
 def parse(body: str) -> Job:

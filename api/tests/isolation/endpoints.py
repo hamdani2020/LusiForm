@@ -93,6 +93,13 @@ ENDPOINTS: list[Endpoint] = [
         {"project_id": "seed_project_id", "version_id": "version_id"},
         body={"parameters": {"network": {"az_count": 2}}},
     ),
+    Endpoint(
+        "POST",
+        "/api/projects/{project_id}/versions/{version_id}/generate",
+        Kind.TENANT,
+        {"project_id": "seed_project_id", "version_id": "version_id"},
+    ),
+    Endpoint("GET", "/api/jobs/{job_id}", Kind.TENANT, {"job_id": "job_id"}),
     # Platform-global, read-only template catalog: same for every partner, no tenant rows.
     Endpoint("GET", "/api/templates/startup/current/schema", Kind.COLLECTION),
 ]

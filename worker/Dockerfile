@@ -14,6 +14,7 @@ ENV UV_LINK_MODE=copy \
     UV_TOOL_DIR=/opt/uv-tools \
     UV_TOOL_BIN_DIR=/usr/local/bin \
     PATH=/app/worker/.venv/bin:$PATH \
+    PYTHONPATH=/app/templates \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 # Pinned Checkov, isolated from the worker's own environment.
@@ -41,6 +42,9 @@ CMD ["python", "-m", "app.main"]
 
 FROM base AS prod
 COPY worker/ .
+# The template versions the renderer builds from, pinned in the image: no network fetch at run time.
+COPY templates/template_tools /app/templates/template_tools
+COPY templates/startup /app/templates/startup
 RUN useradd --system --uid 10001 lusiform
 USER lusiform
 CMD ["python", "-m", "app.main"]

@@ -19,6 +19,7 @@ from app.data.database import Database, TenantRepositories
 from app.deps import get_database, get_request_context
 from app.enums import Role
 from app.errors import NotAuthorized, NotFound
+from app.generation import enqueue_generation
 from app.idempotency import run_idempotent
 from app.intake import Intake
 from app.parameter_schema import validate_parameters
@@ -174,6 +175,8 @@ def cut_version(
             "template_version": template.version,
         },
     )
+    # Same transaction: the job and its outbox message exist if and only if the version does.
+    enqueue_generation(repos, ctx, project=project, version=version, template=template)
     return version_out(
         version,
         template,
@@ -339,7 +342,7 @@ def edit_parameters(
     body: ParametersEdit,
 ) -> ParametersEdited:
     # Project and version first: another partner's resource answers 404 for every role.
-    repos.projects.get(project_id)
+    project = repos.projects.get(project_id)
     source = repos.project_versions.get_for_project(project_id, version_id)
     if not ctx.has_role(Role.CONSULTANT):
         raise NotAuthorized
@@ -381,6 +384,7 @@ def edit_parameters(
             "changed": [c.field for c in changes],
         },
     )
+    enqueue_generation(repos, ctx, project=project, version=version, template=template)
     return ParametersEdited(
         version=version_out(
             version,

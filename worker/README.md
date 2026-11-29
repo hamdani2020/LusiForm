@@ -30,7 +30,11 @@ them (generation, validation, sandbox) add them to `app/jobs.py`.
 | Setting | Meaning |
 | --- | --- |
 | `JOB_QUEUE_URL` or `JOB_QUEUE_NAME` | The job queue (one is required) |
-| `ARTIFACT_BUCKET` | Artifact bucket for the job handlers in later specs |
+| `RESULT_QUEUE_URL` or `RESULT_QUEUE_NAME` | The results queue (worker to API); required for generation |
+| `ARTIFACT_BUCKET` | Artifact bucket the generation handler writes to |
+| `TEMPLATES_DIR` | Template versions bundled in the image (default `/app/templates`) |
+| `MAX_ATTEMPTS` | Deliveries of a job before it is given up (default 3; equals the queue's `maxReceiveCount`) |
+| `RETRY_BACKOFF_SECONDS` | First retry delay for a transient failure; doubles each attempt (default 30) |
 | `POLL_WAIT_SECONDS` | Long-poll wait, 0 to 20 (default 20) |
 | `MAX_MESSAGES` | Messages per poll, 1 to 10 (default 1) |
 | `ERROR_BACKOFF_SECONDS` | Delay after a queue error (default 5) |
@@ -60,3 +64,23 @@ docker compose run --rm --no-deps worker uv run pytest
 docker compose run --rm --no-deps worker uv run ruff check .
 docker compose run --rm --no-deps worker uv run mypy .
 ```
+
+## Generation jobs (generation-pipeline spec)
+
+`app/generation.py` handles `type: "generate"` jobs. The message contract is
+`lusiform_common.messages` (shared with the API; unknown fields are rejected, so notes cannot
+travel). For one project version the handler builds the architecture graph (`app/graph.py`),
+renders the Terraform project (`app/render.py`) and uploads `graph.json`, `terraform/...` and
+`manifest.json` to `<partner>/<project>/v<n>/` in the artifact bucket (manifest last). It reports
+on the results queue with `generation.started`, then `generation.succeeded` or
+`generation.failed`; only the API writes to the database.
+
+- A deterministic failure (bad parameters, a template version the image lacks, a render error)
+  publishes `failed` and deletes the message.
+- A transient failure (S3 throttling, timeouts) hides the message for a back-off and retries.
+  After `MAX_ATTEMPTS` deliveries it publishes `failed` and leaves the message, and SQS moves
+  it to the dead-letter queue.
+- The worker reads templates from the image only. Template tools come through
+  `PYTHONPATH=/app/templates`.
+- `tests/test_localstack.py` runs the handler against real SQS and S3 in LocalStack (skipped
+  when it is not running), including the retry-then-dead-letter path.
