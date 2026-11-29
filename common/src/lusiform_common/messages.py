@@ -160,6 +160,70 @@ class PackageFailed(_Message):
     message: Annotated[str, Field(min_length=1, max_length=300)]
 
 
+MismatchType = Literal[
+    "missing_in_diagram",
+    "extra_in_diagram",
+    "count_mismatch",
+    "edge_without_reference",
+    "dangling_edge",
+]
+MAX_MISMATCHES = 200
+
+
+class Mismatch(_Message):
+    """One difference between the diagram and the rendered Terraform."""
+
+    type: MismatchType
+    # The resource or edge, for example `module.compute.aws_lb.this` or `edge:a->b`.
+    subject: Annotated[str, Field(min_length=1, max_length=300)]
+    # Where it occurs: `terraform`, `diagram` or `both`, with the module when known.
+    where: Annotated[str, Field(min_length=1, max_length=300)]
+
+
+class DiagramJob(_Message):
+    """Render, validate and parity-check the diagram of a version, from its stored graph."""
+
+    type: Literal["diagram"] = "diagram"
+    job_id: uuid.UUID
+    partner_id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: Annotated[int, Field(ge=1)]
+    template: Annotated[str, Field(pattern=_TEMPLATE)]
+    template_version: Annotated[str, Field(pattern=_SEMVER)]
+    # The manifest and graph recorded at generation. The worker refuses files that differ.
+    manifest_sha256: Annotated[str, Field(pattern=_SHA256)]
+    graph_sha256: Annotated[str, Field(pattern=_SHA256)]
+
+
+class DiagramStarted(_Message):
+    type: Literal["diagram.started"] = "diagram.started"
+    job_id: uuid.UUID
+
+
+class DiagramSucceeded(_Message):
+    """The files were written. `validation` and `parity` say whether they check out."""
+
+    type: Literal["diagram.succeeded"] = "diagram.succeeded"
+    job_id: uuid.UUID
+    drawio: StoredObject
+    svg: StoredObject
+    validation: Literal["passed", "failed"]
+    parity: Literal["passed", "failed"]
+    validation_problems: Annotated[
+        list[Annotated[str, Field(max_length=300)]], Field(max_length=20)
+    ]
+    mismatches: Annotated[list[Mismatch], Field(max_length=MAX_MISMATCHES)]
+    node_count: Annotated[int, Field(ge=0)]
+
+
+class DiagramFailed(_Message):
+    type: Literal["diagram.failed"] = "diagram.failed"
+    job_id: uuid.UUID
+    code: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,49}$")]
+    message: Annotated[str, Field(min_length=1, max_length=300)]
+
+
 Result = (
     GenerationStarted
     | GenerationSucceeded
@@ -170,6 +234,9 @@ Result = (
     | PackageStarted
     | PackageSucceeded
     | PackageFailed
+    | DiagramStarted
+    | DiagramSucceeded
+    | DiagramFailed
 )
 GenerationResult = Annotated[Result, Field(discriminator="type")]
 _RESULTS: TypeAdapter[GenerationResult] = TypeAdapter(GenerationResult)
@@ -192,3 +259,14 @@ def base_package_key(partner_id: uuid.UUID, project_id: uuid.UUID, version_numbe
     link is made.
     """
     return f"{artifact_prefix(partner_id, project_id, version_number)}packages/base.zip"
+
+
+def diagram_keys(
+    partner_id: uuid.UUID, project_id: uuid.UUID, version_number: int
+) -> tuple[str, str]:
+    """Where a version's `.drawio` and SVG files are stored. Identifiers only."""
+    prefix = f"{artifact_prefix(partner_id, project_id, version_number)}diagram/"
+    return (
+        f"{prefix}architecture-v{version_number}.drawio",
+        f"{prefix}architecture-v{version_number}.svg",
+    )

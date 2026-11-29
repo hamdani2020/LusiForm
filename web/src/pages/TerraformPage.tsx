@@ -88,12 +88,15 @@ function FileViewer({
   projectId,
   versionId,
   path,
-  line,
+  line: lineParam,
+  find,
 }: {
   projectId: string;
   versionId: string;
   path: string;
   line: number | null;
+  /** Text to look for: the first line containing it is shown, when no line is given. */
+  find?: string | null;
 }) {
   const { api } = useAuth();
   const content = useQuery({
@@ -102,6 +105,12 @@ function FileViewer({
     retry: false,
   });
   const [copied, setCopied] = useState(false);
+  const found = useMemo(() => {
+    if (lineParam || !find || !content.data) return null;
+    const index = content.data.content.split("\n").findIndex((l) => l.includes(find));
+    return index < 0 ? null : index + 1;
+  }, [lineParam, find, content.data]);
+  const line = lineParam ?? found;
   const target = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -191,12 +200,14 @@ function FilesTab({
   info,
   selected,
   line,
+  find,
 }: {
   projectId: string;
   versionId: string;
   info: FilesInfo;
   selected: string;
   line: number | null;
+  find: string | null;
 }) {
   const tree = useMemo(() => buildTree(info.files.map((f) => f.path)), [info.files]);
 
@@ -252,7 +263,7 @@ function FilesTab({
             ))}
           </div>
         </nav>
-        <FileViewer projectId={projectId} versionId={versionId} path={selected} line={line} />
+        <FileViewer projectId={projectId} versionId={versionId} path={selected} line={line} find={find} />
       </div>
     </div>
   );
@@ -750,6 +761,7 @@ function TerraformView({
             info={info}
             selected={selected}
             line={line}
+            find={params.get("find")}
           />
         ) : (
           <ValidationTab

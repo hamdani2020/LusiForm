@@ -39,6 +39,7 @@ class JobKind(StrEnum):
     GENERATE = "generate"
     VALIDATE = "validate"
     PACKAGE = "package"
+    DIAGRAM = "diagram"
 
 
 class RunStatus(StrEnum):

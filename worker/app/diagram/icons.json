@@ -1,0 +1,109 @@
+{
+  "notes": [
+    "The approved icon set: one draw.io AWS shape and one server-drawn glyph per graph node type, and one style per group kind.",
+    "The SVG preview embeds the official AWS Architecture Icons, copied unmodified into assets/aws/ (see assets/aws/NOTICE.md; the terms still need a person's confirmation). Resource icons are drawn without a background by AWS, so they sit on a white tile; service icons carry their own coloured square.",
+    "Shape and group style names were checked against draw.io's own AWS palette source (jgraph/drawio, Sidebar-AWS4.js, dev branch): every node shape below and the region, VPC, availability zone and subnet group styles appear there. A file that opens with a plain box instead of an icon means a name needs correcting here."
+  ],
+  "nodes": {
+    "internet_gateway": {
+      "shape": "mxgraph.aws4.internet_gateway",
+      "label": "Internet gateway",
+      "color": "#8C4FFF",
+      "asset": "Res_Amazon-VPC_Internet-Gateway_48.svg",
+      "on_tile": true
+    },
+    "load_balancer": {
+      "shape": "mxgraph.aws4.application_load_balancer",
+      "label": "Application Load Balancer",
+      "color": "#8C4FFF",
+      "asset": "Arch_Elastic-Load-Balancing_48.svg",
+      "on_tile": false
+    },
+    "nat_gateway": {
+      "shape": "mxgraph.aws4.nat_gateway",
+      "label": "NAT gateway",
+      "color": "#8C4FFF",
+      "asset": "Res_Amazon-VPC_NAT-Gateway_48.svg",
+      "on_tile": true
+    },
+    "ecs_service": {
+      "shape": "mxgraph.aws4.fargate",
+      "label": "ECS service (Fargate)",
+      "color": "#ED7100",
+      "asset": "Arch_AWS-Fargate_48.svg",
+      "on_tile": false
+    },
+    "rds_instance": {
+      "shape": "mxgraph.aws4.rds_postgresql_instance",
+      "label": "RDS PostgreSQL",
+      "color": "#C925D1",
+      "asset": "Arch_Amazon-RDS_48.svg",
+      "on_tile": false
+    },
+    "log_group": {
+      "shape": "mxgraph.aws4.cloudwatch_2",
+      "label": "CloudWatch log group",
+      "color": "#E7157B",
+      "asset": "Arch_Amazon-CloudWatch_48.svg",
+      "on_tile": false
+    },
+    "kms_key": {
+      "shape": "mxgraph.aws4.key_management_service",
+      "label": "KMS key",
+      "color": "#DD344C",
+      "asset": "Arch_AWS-Key-Management-Service_48.svg",
+      "on_tile": false
+    },
+    "iam_role": {
+      "shape": "mxgraph.aws4.role",
+      "label": "IAM role",
+      "color": "#DD344C",
+      "asset": "Arch_AWS-Identity-and-Access-Management_48.svg",
+      "on_tile": false
+    }
+  },
+  "groups": {
+    "region": {
+      "style": "points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_region;strokeColor=#00A4A6;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#147EBA;dashed=1;",
+      "stroke": "#00A4A6",
+      "fill": "none",
+      "dashed": true,
+      "asset": "Region_32.svg"
+    },
+    "vpc": {
+      "style": "points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_vpc2;strokeColor=#8C4FFF;fillColor=none;verticalAlign=top;align=left;spacingLeft=30;fontColor=#AAB7B8;dashed=0;",
+      "stroke": "#8C4FFF",
+      "fill": "none",
+      "dashed": false,
+      "asset": "Virtual-private-cloud-VPC_32.svg"
+    },
+    "az": {
+      "style": "fillColor=none;strokeColor=#147EBA;dashed=1;verticalAlign=top;fontStyle=0;fontColor=#147EBA;whiteSpace=wrap;html=1;container=1;collapsible=0;recursiveResize=0;",
+      "stroke": "#147EBA",
+      "fill": "none",
+      "dashed": true
+    },
+    "subnet_public": {
+      "style": "points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;strokeColor=#7AA116;fillColor=#F2F6E8;verticalAlign=top;align=left;spacingLeft=30;fontColor=#248814;dashed=0;",
+      "stroke": "#7AA116",
+      "fill": "#F2F6E8",
+      "dashed": false,
+      "asset": "Public-subnet_32.svg"
+    },
+    "subnet_private": {
+      "style": "points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;strokeColor=#00A4A6;fillColor=#E6F6F7;verticalAlign=top;align=left;spacingLeft=30;fontColor=#147EBA;dashed=0;",
+      "stroke": "#00A4A6",
+      "fill": "#E6F6F7",
+      "dashed": false,
+      "asset": "Private-subnet_32.svg"
+    },
+    "subnet_data": {
+      "style": "points=[];outlineConnect=0;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;container=1;pointerEvents=0;collapsible=0;recursiveResize=0;shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_security_group;grStroke=0;strokeColor=#00A4A6;fillColor=#E6F6F7;verticalAlign=top;align=left;spacingLeft=30;fontColor=#147EBA;dashed=0;",
+      "stroke": "#00A4A6",
+      "fill": "#E6F6F7",
+      "dashed": false,
+      "asset": "Private-subnet_32.svg"
+    }
+  },
+  "node_style": "outlineConnect=0;fontColor=#232F3E;fillColor=#FFFFFF;strokeColor={color};dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=11;fontStyle=0;aspect=fixed;"
+}

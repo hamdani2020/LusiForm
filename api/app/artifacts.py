@@ -150,7 +150,7 @@ def get_artifact_store() -> ArtifactStore:
     )
 
 
-def read_json(store: ArtifactStore, partner_id: uuid.UUID, key: str) -> dict[str, Any]:
+def read_json(store: ArtifactReader, partner_id: uuid.UUID, key: str) -> dict[str, Any]:
     loaded = json.loads(store.read(partner_id, key))
     if not isinstance(loaded, dict):
         raise ArtifactUnavailable("artifact is not a JSON object")

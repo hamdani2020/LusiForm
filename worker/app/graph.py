@@ -140,6 +140,12 @@ def _count(entry: Mapping[str, Any], modules: Params) -> tuple[int, str | None]:
     raise GraphError(f"{entry['address']}: unknown instances {instances!r}")
 
 
+def expected_count(entry: Mapping[str, Any], modules: Params) -> tuple[int, str | None]:
+    """How many instances an inventory entry has for these module inputs (public form of
+    `_count`; the diagram's parity check compares the drawn count to it)."""
+    return _count(entry, modules)
+
+
 def _tf(module: str, address: str, index: int | None = None, total: int = 1) -> str:
     suffix = f"[{index}]" if index is not None and total > 1 else ""
     return f"module.{module}.{address}{suffix}"

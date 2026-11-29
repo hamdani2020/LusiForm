@@ -11,6 +11,7 @@ import { AppShell } from "@/components/AppShell";
 import { StatusCard } from "@/components/StatusCard";
 import { Button } from "@/components/ui/button";
 import { ArchitecturePage } from "@/pages/ArchitecturePage";
+import { DiagramPage } from "@/pages/DiagramPage";
 import { EstimatePage } from "@/pages/EstimatePage";
 import { HandoffPage } from "@/pages/HandoffPage";
 import { IntakePage } from "@/pages/IntakePage";
@@ -72,6 +73,10 @@ function SignedIn() {
             <Route
               path="/projects/:projectId/versions/:versionId/architecture"
               element={<ArchitecturePage me={state.me} onSignOut={signOut} />}
+            />
+            <Route
+              path="/projects/:projectId/versions/:versionId/diagram"
+              element={<DiagramPage me={state.me} onSignOut={signOut} />}
             />
             <Route
               path="/projects/:projectId/versions/:versionId/estimate"

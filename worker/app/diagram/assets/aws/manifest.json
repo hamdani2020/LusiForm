@@ -1,0 +1,18 @@
+{
+ "files": {
+  "Arch_AWS-Fargate_48.svg": "2b1b00e6e702e9bd1a1cc8bba077e05f214889c145186b9a44c28a74943b38ce",
+  "Arch_AWS-Identity-and-Access-Management_48.svg": "81954dcfb86d5f410f7084345e459cd5c7ca1d76032d34f771ad379c94e062b6",
+  "Arch_AWS-Key-Management-Service_48.svg": "5655b1815bdfe9ea75a26c702efaac8d884884cccb3b306f75e54d6f542a325e",
+  "Arch_Amazon-CloudWatch_48.svg": "9920f2db47fed7e2437c329e8b231edcb0f55db82f02413afa3f2d546c30d552",
+  "Arch_Amazon-RDS_48.svg": "5ef651fae418df2ceade6bf9cbf779d8c8f2ec35c6ff47b23934b10722b6790e",
+  "Arch_Elastic-Load-Balancing_48.svg": "8eca01663c238c8685ce5b397d2b0ef49c00ca963023ba7ee80866ed5a620b74",
+  "Private-subnet_32.svg": "0666b2c8784d303a850c7cd1b40236f3d6d97012b4f4d2bad65a28c6ec614ba4",
+  "Public-subnet_32.svg": "009342df9afcc20b8c6f0d82ded7620105aaa7e53eb253d74f80a9e7d3beee58",
+  "Region_32.svg": "848203d40c55e213c84c1b8a3e14c2fa92aaa793b31a5c17a5fd1737ef58b8ca",
+  "Res_Amazon-VPC_Internet-Gateway_48.svg": "d31cd837a33508372a7d43a556daa0138b6e2004c94a76e2f7f8b977409659aa",
+  "Res_Amazon-VPC_NAT-Gateway_48.svg": "dcb6c564523dd54b0a7475e99f926d92001b7295413b598f766922efc07bd768",
+  "Virtual-private-cloud-VPC_32.svg": "a225286901ea59f74d52c37ccaa2660f9e2728a76cd4ee0892c29c7a386ef98c"
+ },
+ "package": "AWS Architecture Icons, Icon-package_07312026",
+ "source": "https://aws.amazon.com/architecture/icons/"
+}

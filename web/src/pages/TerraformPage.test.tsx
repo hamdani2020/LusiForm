@@ -209,6 +209,14 @@ describe("the Files view", () => {
     expect(lines[0]).toHaveAttribute("id", "L12");
   });
 
+  it("opens a file at the line that declares a resource when asked to find it", async () => {
+    await open('terraform?tab=files&file=modules/network/main.tf&find=resource "aws_vpc" "this"');
+    await loaded();
+    const body = await screen.findByRole("region", { name: "File contents" });
+    await waitFor(() => expect(body.querySelector('[aria-current="location"]')).toHaveAttribute("id", "L1"));
+    expect(body).toHaveTextContent('resource "aws_vpc" "this"');
+  });
+
   it("ignores a file name that is not in the project", async () => {
     await open("terraform?file=../../etc/passwd");
     await loaded();

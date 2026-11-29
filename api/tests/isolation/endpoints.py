@@ -162,6 +162,22 @@ ENDPOINTS: list[Endpoint] = [
         {"project_id": "seed_project_id", "version_id": "version_id"},
         body={"kind": "base"},
     ),
+    # The Diagram stage (diagram spec): status, preview, downloads, and the diagram request.
+    *[
+        Endpoint(
+            method,
+            f"/api/projects/{{project_id}}/versions/{{version_id}}/{tail}",
+            Kind.TENANT,
+            {"project_id": "seed_project_id", "version_id": "version_id"},
+        )
+        for method, tail in (
+            ("POST", "diagram"),
+            ("GET", "diagram"),
+            ("GET", "diagram/preview.svg"),
+            ("GET", "diagram.drawio"),
+            ("GET", "diagram.svg"),
+        )
+    ],
     # Platform-global, read-only template catalog: same for every partner, no tenant rows.
     Endpoint("GET", "/api/templates/startup/current/schema", Kind.COLLECTION),
 ]

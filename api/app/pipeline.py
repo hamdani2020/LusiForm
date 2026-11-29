@@ -18,6 +18,7 @@ from typing import Any
 from lusiform_common.messages import (
     JOBS_QUEUE,
     VALIDATION_QUEUE,
+    DiagramJob,
     PackageJob,
     StoredObject,
     ValidateJob,
@@ -68,7 +69,61 @@ def enqueue_validation(repos: TenantRepositories, version: Any) -> None:
     )
 
 
-register_generation_succeeded(enqueue_validation)
+def enqueue_diagram(repos: TenantRepositories, version: Any) -> tuple[Any, bool]:
+    """The version's diagram job and whether this call created it.
+
+    A queued, running or succeeded diagram job is returned as it is; a new job is made only after
+    a failed one, or after one whose validation or parity check failed. The job message holds
+    identifiers and the two hashes the worker checks, and has no field for diagram XML or layout.
+    Needs the stored graph, so call it after generation.
+    """
+    graph = repos.architecture_graphs.for_version(version.id)
+    manifests = repos.artifacts.list_for_version(version.id, KIND_MANIFEST)
+    if not manifests:
+        raise RuntimeError("a generated version has no manifest artifact")
+    job, created = repos.generation_jobs.get_or_create(version.id, JobKind.DIAGRAM)
+    if not created and job.status == "succeeded":
+        # A diagram whose checks failed is not a finished diagram: asking again renders it again
+        # (the same graph, so the same result unless the renderer or template was fixed).
+        result = repos.diagrams.latest(version.id)
+        if (
+            result is not None
+            and result.diagram_job_id == job.id
+            and not (result.validation_status == "passed" and result.parity_status == "passed")
+        ):
+            job, created = repos.generation_jobs.create(version.id, JobKind.DIAGRAM), True
+    if not created:
+        return job, False
+    project = repos.projects.get(version.project_id)
+    template = repos.templates.get(version.template_version_id)
+    message = DiagramJob(
+        job_id=job.id,
+        partner_id=project.partner_id,
+        project_id=project.id,
+        version_id=version.id,
+        version_number=version.number,
+        template=template.template_id,
+        template_version=template.version,
+        manifest_sha256=manifests[-1].sha256,
+        graph_sha256=graph.sha256,
+    )
+    repos.outbox.add_message(JOBS_QUEUE, json.loads(message.model_dump_json()))
+    record(
+        repos,
+        "diagram.requested",
+        "generation_job",
+        target_id=job.id,
+        after={"version_id": str(version.id), "version_number": version.number},
+    )
+    return job, True
+
+
+def _on_generation_succeeded(repos: TenantRepositories, version: Any) -> None:
+    enqueue_validation(repos, version)
+    enqueue_diagram(repos, version)
+
+
+register_generation_succeeded(_on_generation_succeeded)
 
 
 @dataclass(frozen=True, slots=True)

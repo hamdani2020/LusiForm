@@ -8,7 +8,6 @@ import {
   Loader2,
   RefreshCw,
   Undo2,
-  Workflow,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router";
 
@@ -18,6 +17,7 @@ import type { Me } from "@/api/me";
 import { fetchCurrentTemplate, type Project } from "@/api/projects";
 import { fetchVersion, updateParameters, type Version } from "@/api/versions";
 import { useAuth } from "@/auth/context";
+import { DiagramPreview } from "@/components/DiagramPreview";
 import { ProjectLoader } from "@/components/ProjectGate";
 import { ProjectWorkspace } from "@/components/ProjectWorkspace";
 import { StatusCard } from "@/components/StatusCard";
@@ -530,26 +530,20 @@ function ArchitectureForm({
           </form>
 
           <div className="flex flex-col gap-4">
-            <section
-              aria-label="Diagram"
-              className="relative flex min-h-80 flex-col items-center justify-center gap-3 rounded-lg border border-dashed bg-card p-8 text-center"
-            >
-              <Workflow className="size-8 text-muted-foreground" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-navy">Architecture diagram</h2>
-              <p className="max-w-sm text-sm text-muted-foreground">
-                The diagram for {version.label} appears here once the Diagram stage is available.
-                It is drawn from the same architecture graph as the Terraform.
+            <DiagramPreview
+              projectId={project.id}
+              versionId={version.id}
+              versionLabel={version.label}
+            />
+            {stale ? (
+              <p
+                role="status"
+                className="flex items-center gap-1.5 rounded-md bg-amber-50 px-3 py-1.5 text-xs font-medium text-warning"
+              >
+                <Clock className="size-3.5" aria-hidden="true" />
+                Out of date. It shows {version.label}. Regenerate to update it.
               </p>
-              {stale ? (
-                <p
-                  role="status"
-                  className="flex items-center gap-1.5 rounded-md bg-amber-50 px-3 py-1.5 text-xs font-medium text-warning"
-                >
-                  <Clock className="size-3.5" aria-hidden="true" />
-                  Out of date. It shows {version.label}. Regenerate to update it.
-                </p>
-              ) : null}
-            </section>
+            ) : null}
 
             {stale ? (
               <section aria-labelledby="changes-heading" className="rounded-lg border bg-card p-5">

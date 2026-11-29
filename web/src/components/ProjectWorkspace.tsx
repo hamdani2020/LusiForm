@@ -36,6 +36,7 @@ function stagePath(n: number, projectId: string, versionId?: string): string | n
   if (n === 1) return `/projects/${projectId}/intake`;
   if (!versionId) return null;
   if (n === 2) return `/projects/${projectId}/versions/${versionId}/architecture`;
+  if (n === 3) return `/projects/${projectId}/versions/${versionId}/diagram`;
   if (n === 4) return `/projects/${projectId}/versions/${versionId}/estimate`;
   if (n === 5) return `/projects/${projectId}/versions/${versionId}/terraform`;
   if (n === 6) return `/projects/${projectId}/versions/${versionId}/terraform?tab=validation`;

@@ -4,7 +4,8 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.data.models.base import (
@@ -46,11 +47,28 @@ class DiagramArtifact(Base):
         tenant_fk("project_versions", "project_version_id"),
         in_check("validation_status", CheckStatus, "validation_status"),
         in_check("parity_status", CheckStatus, "parity_status"),
+        tenant_fk("generation_jobs", "diagram_job_id"),
+        CheckConstraint(
+            f"drawio_sha256 IS NULL OR drawio_sha256 ~ '{SHA256_RE}'", name="drawio_sha256_format"
+        ),
+        CheckConstraint(
+            f"svg_sha256 IS NULL OR svg_sha256 ~ '{SHA256_RE}'", name="svg_sha256_format"
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     partner_id: Mapped[uuid.UUID] = partner_fk()
     project_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    # The diagram job that wrote the files. One row per job; a row is never edited afterwards.
+    diagram_job_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
+    mismatches_json: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    validation_problems_json: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    drawio_sha256: Mapped[str | None] = mapped_column(String(64))
+    svg_sha256: Mapped[str | None] = mapped_column(String(64))
     drawio_s3_key: Mapped[str | None] = mapped_column(String(1024))
     svg_s3_key: Mapped[str | None] = mapped_column(String(1024))
     validation_status: Mapped[str] = mapped_column(

@@ -1,0 +1,376 @@
+{
+ "edges": {
+  "edge:compute.aws_ecs_service.app:database.aws_db_instance.this:data": [
+   [
+    760,
+    320
+   ],
+   [
+    760,
+    330
+   ],
+   [
+    620,
+    330
+   ],
+   [
+    620,
+    560
+   ]
+  ],
+  "edge:compute.aws_ecs_service.app:iam.aws_iam_role.task:iam": [
+   [
+    760,
+    320
+   ],
+   [
+    760,
+    330
+   ],
+   [
+    1060,
+    330
+   ],
+   [
+    1060,
+    920
+   ],
+   [
+    1160,
+    920
+   ],
+   [
+    1160,
+    940
+   ]
+  ],
+  "edge:compute.aws_ecs_service.app:iam.aws_iam_role.task_execution:iam": [
+   [
+    760,
+    320
+   ],
+   [
+    760,
+    340
+   ],
+   [
+    1070,
+    340
+   ],
+   [
+    1070,
+    910
+   ],
+   [
+    1320,
+    910
+   ],
+   [
+    1320,
+    940
+   ]
+  ],
+  "edge:compute.aws_ecs_service.app:monitoring.aws_cloudwatch_log_group.ecs:logs": [
+   [
+    760,
+    320
+   ],
+   [
+    760,
+    350
+   ],
+   [
+    460,
+    350
+   ],
+   [
+    460,
+    900
+   ],
+   [
+    200,
+    900
+   ],
+   [
+    200,
+    940
+   ]
+  ],
+  "edge:compute.aws_lb.this:compute.aws_ecs_service.app:traffic": [
+   [
+    840,
+    180
+   ],
+   [
+    840,
+    190
+   ],
+   [
+    760,
+    190
+   ],
+   [
+    760,
+    220
+   ]
+  ],
+  "edge:database.aws_db_instance.this:database.aws_kms_key.database:encryption": [
+   [
+    620,
+    660
+   ],
+   [
+    620,
+    670
+   ],
+   [
+    450,
+    670
+   ],
+   [
+    450,
+    890
+   ],
+   [
+    520,
+    890
+   ],
+   [
+    520,
+    940
+   ]
+  ],
+  "edge:database.aws_db_instance.this:iam.aws_iam_role.rds_monitoring:iam": [
+   [
+    620,
+    660
+   ],
+   [
+    620,
+    680
+   ],
+   [
+    1080,
+    680
+   ],
+   [
+    1080,
+    880
+   ],
+   [
+    1000,
+    880
+   ],
+   [
+    1000,
+    940
+   ]
+  ],
+  "edge:iam.aws_iam_role.flow_logs:monitoring.aws_cloudwatch_log_group.flow_logs:iam": [
+   [
+    840,
+    940
+   ],
+   [
+    840,
+    870
+   ],
+   [
+    360,
+    870
+   ],
+   [
+    360,
+    940
+   ]
+  ],
+  "edge:monitoring.aws_cloudwatch_log_group.ecs:monitoring.aws_kms_key.logs:encryption": [
+   [
+    200,
+    940
+   ],
+   [
+    200,
+    860
+   ],
+   [
+    680,
+    860
+   ],
+   [
+    680,
+    940
+   ]
+  ],
+  "edge:monitoring.aws_cloudwatch_log_group.flow_logs:monitoring.aws_kms_key.logs:encryption": [
+   [
+    360,
+    940
+   ],
+   [
+    360,
+    850
+   ],
+   [
+    680,
+    850
+   ],
+   [
+    680,
+    940
+   ]
+  ],
+  "edge:network.aws_internet_gateway.this:compute.aws_lb.this:traffic": [
+   [
+    680,
+    80
+   ],
+   [
+    680,
+    60
+   ],
+   [
+    840,
+    60
+   ],
+   [
+    840,
+    80
+   ]
+  ]
+ },
+ "groups": {
+  "az-a": [
+   500,
+   360,
+   240,
+   380
+  ],
+  "az-b": [
+   780,
+   360,
+   240,
+   380
+  ],
+  "monitoring-band": [
+   120,
+   800,
+   1280,
+   260
+  ],
+  "region": [
+   0,
+   0,
+   1520,
+   1080
+  ],
+  "subnet-data-a": [
+   520,
+   520,
+   200,
+   180
+  ],
+  "subnet-data-b": [
+   800,
+   520,
+   200,
+   180
+  ],
+  "subnet-public-a": [
+   520,
+   400,
+   200,
+   80
+  ],
+  "subnet-public-b": [
+   800,
+   400,
+   200,
+   80
+  ],
+  "vpc": [
+   480,
+   40,
+   560,
+   720
+  ]
+ },
+ "nodes": {
+  "compute.aws_ecs_service.app": [
+   700,
+   220,
+   120,
+   100
+  ],
+  "compute.aws_lb.this": [
+   780,
+   80,
+   120,
+   100
+  ],
+  "database.aws_db_instance.this": [
+   560,
+   560,
+   120,
+   100
+  ],
+  "database.aws_kms_key.database": [
+   460,
+   940,
+   120,
+   100
+  ],
+  "iam.aws_iam_role.flow_logs": [
+   780,
+   940,
+   120,
+   100
+  ],
+  "iam.aws_iam_role.rds_monitoring": [
+   940,
+   940,
+   120,
+   100
+  ],
+  "iam.aws_iam_role.task": [
+   1100,
+   940,
+   120,
+   100
+  ],
+  "iam.aws_iam_role.task_execution": [
+   1260,
+   940,
+   120,
+   100
+  ],
+  "monitoring.aws_cloudwatch_log_group.ecs": [
+   140,
+   940,
+   120,
+   100
+  ],
+  "monitoring.aws_cloudwatch_log_group.flow_logs": [
+   300,
+   940,
+   120,
+   100
+  ],
+  "monitoring.aws_kms_key.logs": [
+   620,
+   940,
+   120,
+   100
+  ],
+  "network.aws_internet_gateway.this": [
+   620,
+   80,
+   120,
+   100
+  ]
+ },
+ "size": [
+  1520,
+  1080
+ ]
+}

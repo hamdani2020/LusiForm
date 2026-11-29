@@ -32,6 +32,9 @@ from typing import Any, Protocol
 from botocore.exceptions import BotoCoreError, ClientError
 from lusiform_common import get_logger
 from lusiform_common.messages import (
+    DiagramFailed,
+    DiagramStarted,
+    DiagramSucceeded,
     GenerationFailed,
     GenerationStarted,
     GenerationSucceeded,
@@ -44,6 +47,7 @@ from lusiform_common.messages import (
     ValidationStarted,
     artifact_prefix,
     base_package_key,
+    diagram_keys,
     parse_result,
 )
 from lusiform_common.validation import ValidationReport, terraform_gate
@@ -92,6 +96,7 @@ class _Context:
 _GENERATION = (GenerationStarted, GenerationSucceeded, GenerationFailed)
 _VALIDATION = (ValidationStarted, ValidationFinished, ValidationFailed)
 _PACKAGE = (PackageStarted, PackageSucceeded, PackageFailed)
+_DIAGRAM = (DiagramStarted, DiagramSucceeded, DiagramFailed)
 
 
 def apply_result(
@@ -111,6 +116,8 @@ def apply_result(
         if isinstance(result, _GENERATION)
         else JobKind.VALIDATE
         if isinstance(result, _VALIDATION)
+        else JobKind.DIAGRAM
+        if isinstance(result, _DIAGRAM)
         else JobKind.PACKAGE
     )
     if owner.kind != expected_kind.value:
@@ -143,8 +150,14 @@ def apply_result(
             applied = _package_started(ctx)
         elif isinstance(result, PackageSucceeded):
             applied = _package_succeeded(ctx, result)
-        else:
+        elif isinstance(result, PackageFailed):
             applied = _package_failed(ctx, result)
+        elif isinstance(result, DiagramStarted):
+            applied = _diagram_started(ctx)
+        elif isinstance(result, DiagramSucceeded):
+            applied = _diagram_succeeded(ctx, result)
+        else:
+            applied = _diagram_failed(ctx, result)
 
     if ctx.finished_as is not None:  # committed: count it once
         name = (
@@ -152,6 +165,8 @@ def apply_result(
             if isinstance(result, _GENERATION)
             else "ValidationJobs"
             if isinstance(result, _VALIDATION)
+            else "DiagramJobs"
+            if isinstance(result, _DIAGRAM)
             else "PackageJobs"
         )
         metrics.emit(name, dimensions={"Outcome": ctx.finished_as})
@@ -365,6 +380,71 @@ def _package_succeeded(ctx: _Context, result: PackageSucceeded) -> Applied:
         version.id, pipeline.KIND_PACKAGE_BASE, result.package.key, result.package.sha256
     )
     _audit(ctx, "package.succeeded", size_bytes=result.size_bytes)
+    ctx.finished_as = "succeeded"
+    return Applied.APPLIED
+
+
+# -- diagrams ------------------------------------------------------------------------------
+
+UNEXPECTED_DIAGRAM = "The diagram could not be rendered. Please try again."
+
+
+def _diagram_started(ctx: _Context) -> Applied:
+    if not ctx.repos.generation_jobs.mark_running(ctx.job_id):
+        return Applied.DUPLICATE
+    _audit(ctx, "diagram.started")
+    return Applied.APPLIED
+
+
+def _diagram_failed(ctx: _Context, result: DiagramFailed) -> Applied:
+    if not ctx.repos.generation_jobs.mark_failed(ctx.job_id, result.message):
+        return Applied.DUPLICATE
+    _audit(ctx, "diagram.failed", code=result.code)
+    ctx.finished_as = "failed"
+    return Applied.APPLIED
+
+
+def _diagram_succeeded(ctx: _Context, result: DiagramSucceeded) -> Applied:
+    """Record the diagram's files and what its checks found.
+
+    The job succeeds when the files were written, even if validation or parity failed: those are
+    recorded on the diagram row, and a failed check closes the export gate (it is not a job
+    error). The files must sit at the version's own diagram keys.
+    """
+    repos, version = ctx.repos, ctx.version
+    drawio_key, svg_key = diagram_keys(ctx.partner_id, version.project_id, version.number)
+    if (result.drawio.key, result.svg.key) != (drawio_key, svg_key):
+        log.error("diagram result names objects outside the job's prefix", job_id=str(ctx.job_id))
+        if not repos.generation_jobs.mark_failed(ctx.job_id, UNEXPECTED_DIAGRAM):
+            return Applied.DUPLICATE
+        _audit(ctx, "diagram.failed", code="invalid_result")
+        ctx.finished_as = "failed"
+        return Applied.APPLIED
+
+    if not repos.generation_jobs.mark_succeeded(ctx.job_id):
+        return Applied.DUPLICATE
+    repos.diagrams.add_result(
+        version.id,
+        ctx.job_id,
+        drawio_key=drawio_key,
+        drawio_sha256=result.drawio.sha256,
+        svg_key=svg_key,
+        svg_sha256=result.svg.sha256,
+        validation_passed=result.validation == "passed",
+        parity_passed=result.parity == "passed",
+        mismatches=[m.model_dump(mode="json") for m in result.mismatches],
+        validation_problems=list(result.validation_problems),
+    )
+    _audit(
+        ctx,
+        "diagram.finished",
+        validation=result.validation,
+        parity=result.parity,
+        mismatches=len(result.mismatches),
+        nodes=result.node_count,
+    )
+    # Whichever of the Terraform gate and the diagram result arrives second queues the package.
+    pipeline.maybe_enqueue_package(repos, version)
     ctx.finished_as = "succeeded"
     return Applied.APPLIED
 

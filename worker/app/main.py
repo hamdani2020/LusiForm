@@ -67,7 +67,7 @@ def resolve_result_queue_url(settings: WorkerSettings, client: QueueClient) -> s
 def build_handlers(settings: WorkerSettings, client: QueueClient) -> dict[str, Handler]:
     """The job handlers for this process's role.
 
-    `generation` renders and packages. `validator` only validates: it runs in a task
+    `generation` renders, draws diagrams and packages. `validator` only validates: it runs in a task
     with no internet and a separate queue, so it never receives another worker's jobs.
     """
     import boto3
@@ -82,12 +82,15 @@ def build_handlers(settings: WorkerSettings, client: QueueClient) -> dict[str, H
         handlers[VALIDATE] = ValidationHandler(settings, store, cast(Any, client), results_url)
         return handlers
 
+    from app.diagram.handler import JOB_TYPE as DIAGRAM
+    from app.diagram.handler import DiagramHandler
     from app.generation import JOB_TYPE, GenerationHandler
     from app.packaging import JOB_TYPE as PACKAGE
     from app.packaging import PackageHandler
 
     handlers[JOB_TYPE] = GenerationHandler(settings, store, cast(Any, client), results_url)
     handlers[PACKAGE] = PackageHandler(settings, store, cast(Any, client), results_url)
+    handlers[DIAGRAM] = DiagramHandler(settings, store, cast(Any, client), results_url)
     return handlers
 
 

@@ -364,18 +364,17 @@ class StatusFactsRepository:
         self._session = session
 
     def parity_passed(self, version_id: uuid.UUID) -> bool:
-        """Whether a rendered diagram of the version passed both its checks."""
+        """Whether the version's newest diagram result passed both of its checks."""
         row = self._session.execute(
-            select(DiagramArtifact.id)
+            select(DiagramArtifact.validation_status, DiagramArtifact.parity_status)
             .where(
                 DiagramArtifact.partner_id == self._ctx.partner_id,
                 DiagramArtifact.project_version_id == version_id,
-                DiagramArtifact.parity_status == CheckStatus.PASSED.value,
-                DiagramArtifact.validation_status == CheckStatus.PASSED.value,
             )
+            .order_by(DiagramArtifact.created_at.desc(), DiagramArtifact.id.desc())
             .limit(1)
         ).first()
-        return row is not None
+        return row is not None and row[0] == row[1] == CheckStatus.PASSED.value
 
     def for_project(self, project_id: uuid.UUID) -> list[VersionFacts]:
         return self._load(project_id).get(project_id, [])
@@ -427,18 +426,24 @@ class StatusFactsRepository:
             if status == RunStatus.PASSED.value and int(counts.get("HIGH", 0)) == 0:
                 passed.setdefault(version_id, set()).add(tool)
 
-        parity = {
-            row[0]
-            for row in self._session.execute(
-                select(DiagramArtifact.project_version_id)
-                .where(
-                    DiagramArtifact.partner_id == pid,
-                    DiagramArtifact.project_version_id.in_(ids),
-                    DiagramArtifact.parity_status == CheckStatus.PASSED.value,
-                    DiagramArtifact.validation_status == CheckStatus.PASSED.value,
-                )
-                .distinct()
+        # The newest diagram result of each version decides parity.
+        diagrams = self._session.execute(
+            select(
+                DiagramArtifact.project_version_id,
+                DiagramArtifact.validation_status,
+                DiagramArtifact.parity_status,
             )
+            .where(
+                DiagramArtifact.partner_id == pid,
+                DiagramArtifact.project_version_id.in_(ids),
+            )
+            .order_by(DiagramArtifact.created_at, DiagramArtifact.id)
+        ).all()
+        newest: dict[uuid.UUID, tuple[str, str]] = {}
+        for version_id, validation_status, parity_status in diagrams:
+            newest[version_id] = (validation_status, parity_status)  # later rows overwrite
+        parity = {
+            v for v, statuses in newest.items() if statuses == (CheckStatus.PASSED.value,) * 2
         }
 
         # The latest succeeded deployment per version: applied unless a destroy came after.

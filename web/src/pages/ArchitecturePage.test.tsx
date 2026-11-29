@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { Job } from "@/api/generation";
+import type { Diagram } from "@/api/diagram";
 import type { Role } from "@/api/me";
 import type { Project } from "@/api/projects";
 import type { Version } from "@/api/versions";
@@ -60,11 +61,31 @@ function job(status: Job["status"], error: string | null = null, id = "job-1"): 
   };
 }
 
+const PREVIEW =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" width="400" height="200"><script>alert(1)</script><g data-node-id="network.aws_internet_gateway.this" data-layer="edge"><title>Internet gateway</title><rect width="50" height="50"/></g></svg>';
+
+function diagramState(overrides: Partial<Diagram> = {}): Diagram {
+  return {
+    state: "ready",
+    job_id: "d-1",
+    error: null,
+    validation: "passed",
+    validation_problems: [],
+    parity: "passed",
+    mismatches: [],
+    downloads_allowed: true,
+    preview_available: true,
+    finished_at: "2026-03-01T10:00:00Z",
+    ...overrides,
+  };
+}
+
 interface Options {
   jobs?: (Job | null)[]; // served in order, the last repeating
   roles?: Role[];
   putResponse?: () => Response;
   generate?: () => Response;
+  diagram?: Diagram;
 }
 
 async function goTo(path: string) {
@@ -90,6 +111,12 @@ async function openArchitecture(options: Options = {}) {
       if (url.pathname === `/api/projects/${PID}/versions/v-1/generation`) {
         const next = jobs.length > 1 ? jobs.shift() : jobs[0];
         return next ? json(next) : json({ detail: "Not found" }, 404);
+      }
+      if (url.pathname === `/api/projects/${PID}/versions/v-1/diagram`) {
+        return json(options.diagram ?? diagramState({ state: "queued" }));
+      }
+      if (url.pathname === `/api/projects/${PID}/versions/v-1/diagram/preview.svg`) {
+        return new Response(PREVIEW, { headers: { "Content-Type": "image/svg+xml" } });
       }
       if (url.pathname === `/api/projects/${PID}/versions/v-1/generate` && method === "POST") {
         return options.generate ? options.generate() : json(job("queued", null, "job-2"), 202);
@@ -154,10 +181,29 @@ describe("the parameter form", () => {
     }
   });
 
-  it("leaves a slot for the diagram", async () => {
+  it("shows progress in the diagram slot while the diagram renders", async () => {
     await openArchitecture();
     const slot = screen.getByRole("region", { name: "Diagram" });
-    expect(within(slot).getByText(/appears here once the Diagram stage is available/)).toBeInTheDocument();
+    expect(await within(slot).findByText(/Rendering the diagram for v1/)).toBeInTheDocument();
+  });
+
+  it("shows the same preview as the Diagram stage, sanitized, with its check results", async () => {
+    await openArchitecture({ diagram: diagramState() });
+    const slot = screen.getByRole("region", { name: "Diagram" });
+    const canvas = await within(slot).findByRole("group", { name: "Architecture diagram" });
+    expect(canvas.querySelector("[data-node-id]")).not.toBeNull();
+    expect(canvas.querySelector("script")).toBeNull();
+    expect(within(slot).getByText("Diagram valid · Parity passed")).toBeInTheDocument();
+    expect(within(slot).getByRole("link", { name: "Open in the Diagram stage" })).toHaveAttribute(
+      "href",
+      `/projects/${PID}/versions/v-1/diagram`,
+    );
+  });
+
+  it("says when a check failed instead of showing a pass", async () => {
+    await openArchitecture({ diagram: diagramState({ parity: "failed" }) });
+    const slot = screen.getByRole("region", { name: "Diagram" });
+    expect(await within(slot).findByText("Diagram valid · Parity failed")).toBeInTheDocument();
   });
 
   it("starts clean: nothing unapplied, Regenerate disabled", async () => {

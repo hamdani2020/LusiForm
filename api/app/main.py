@@ -11,6 +11,7 @@ from app.config import ApiSettings, get_settings
 from app.errors import NotAuthorized, NotFound
 from app.middleware import RequestIdMiddleware
 from app.routers import (
+    diagram,
     downloads,
     estimates,
     intake,
@@ -75,6 +76,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     app.include_router(estimates.router)
     app.include_router(validation.router)
     app.include_router(downloads.router)
+    app.include_router(diagram.router)
     app.include_router(templates.router)
     app.include_router(admin_router)
     app.include_router(operator_router)
