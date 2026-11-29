@@ -21,6 +21,7 @@ Messages that cannot be applied (invalid JSON, an unknown job id) are left on th
 the queue's redrive policy moves them to the dead-letter queue for inspection.
 """
 
+import hashlib
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -34,15 +35,27 @@ from lusiform_common.messages import (
     GenerationFailed,
     GenerationStarted,
     GenerationSucceeded,
+    PackageFailed,
+    PackageStarted,
+    PackageSucceeded,
+    Result,
+    ValidationFailed,
+    ValidationFinished,
+    ValidationStarted,
     artifact_prefix,
+    base_package_key,
     parse_result,
 )
+from lusiform_common.validation import ValidationReport, terraform_gate
 from pydantic import ValidationError
 
-from app import metrics
+from app import metrics, pipeline
+from app.artifacts import ArtifactReader, ArtifactUnavailable
 from app.audit import record
 from app.data.database import Database, TenantRepositories
 from app.data.generation import GraphConflict
+from app.enums import JobKind
+from app.errors import NotFound
 from app.hooks import on_generation_succeeded
 
 log = get_logger("api.results")
@@ -51,6 +64,7 @@ KIND_MANIFEST = "manifest"
 KIND_TERRAFORM = "terraform"
 
 UNEXPECTED_RESULT = "Generation produced an unexpected result. Please try again."
+UNEXPECTED_VALIDATION = "Validation produced an unexpected result. Please try again."
 
 
 class Applied(StrEnum):
@@ -75,16 +89,38 @@ class _Context:
     finished_as: str | None = field(default=None)
 
 
+_GENERATION = (GenerationStarted, GenerationSucceeded, GenerationFailed)
+_VALIDATION = (ValidationStarted, ValidationFinished, ValidationFailed)
+_PACKAGE = (PackageStarted, PackageSucceeded, PackageFailed)
+
+
 def apply_result(
     db: Database,
-    result: GenerationStarted | GenerationSucceeded | GenerationFailed,
+    result: Result,
     *,
+    store: ArtifactReader | None = None,
     on_succeeded: Callable[[TenantRepositories, Any], None] = on_generation_succeeded,
 ) -> Applied:
     with db.system() as system:
         owner = system.jobs.owner_of(result.job_id)
     if owner is None:
         return Applied.UNKNOWN_JOB
+    # A result must match the kind of the job it names. A mismatched one is left on the queue.
+    expected_kind = (
+        JobKind.GENERATE
+        if isinstance(result, _GENERATION)
+        else JobKind.VALIDATE
+        if isinstance(result, _VALIDATION)
+        else JobKind.PACKAGE
+    )
+    if owner.kind != expected_kind.value:
+        log.error("result does not match its job's kind", job_id=str(result.job_id))
+        return Applied.UNKNOWN_JOB
+
+    report: _ReportCheck | None = None
+    if isinstance(result, ValidationFinished):
+        # Read and check the report before the transaction: S3 is not called inside it.
+        report = _check_report(db, owner.partner_id, result, store)
 
     with db.system_tenant(owner.partner_id) as repos:
         job = repos.generation_jobs.get(result.job_id)
@@ -94,13 +130,33 @@ def apply_result(
             applied = _started(ctx)
         elif isinstance(result, GenerationSucceeded):
             applied = _succeeded(ctx, result, on_succeeded)
-        else:
+        elif isinstance(result, GenerationFailed):
             applied = _failed(ctx, result.message, code=result.code)
+        elif isinstance(result, ValidationStarted):
+            applied = _validation_started(ctx)
+        elif isinstance(result, ValidationFinished):
+            assert report is not None  # noqa: S101 - set above for this result type
+            applied = _validation_finished(ctx, result, report)
+        elif isinstance(result, ValidationFailed):
+            applied = _validation_failed(ctx, result)
+        elif isinstance(result, PackageStarted):
+            applied = _package_started(ctx)
+        elif isinstance(result, PackageSucceeded):
+            applied = _package_succeeded(ctx, result)
+        else:
+            applied = _package_failed(ctx, result)
 
     if ctx.finished_as is not None:  # committed: count it once
-        metrics.emit("GenerationJobs", dimensions={"Outcome": ctx.finished_as})
+        name = (
+            "GenerationJobs"
+            if isinstance(result, _GENERATION)
+            else "ValidationJobs"
+            if isinstance(result, _VALIDATION)
+            else "PackageJobs"
+        )
+        metrics.emit(name, dimensions={"Outcome": ctx.finished_as})
         metrics.emit(
-            "GenerationJobDuration",
+            name.replace("Jobs", "JobDuration"),
             (datetime.now(UTC) - ctx.created_at).total_seconds() * 1000,
             unit="Milliseconds",
             dimensions={"Outcome": ctx.finished_as},
@@ -173,6 +229,146 @@ def _succeeded(
     return Applied.APPLIED
 
 
+# -- validation ----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class _ReportCheck:
+    """The outcome of reading the validator's report: the parsed report, or why it was refused."""
+
+    report: ValidationReport | None
+    problem: str | None = None
+
+
+def _check_report(
+    db: Database,
+    partner_id: uuid.UUID,
+    result: ValidationFinished,
+    store: ArtifactReader | None,
+) -> _ReportCheck:
+    """Fetch and verify the report a validation result names.
+
+    Refused (the job is failed) when the key is not this job's own report path, the bytes do not
+    match the recorded hash, the report is not valid, it names another manifest than the version
+    was generated with, or its results differ from the result message. An unreachable bucket
+    raises, so the message is redelivered and tried again.
+    """
+    with db.system_tenant(partner_id) as repos:
+        job = repos.generation_jobs.get(result.job_id)
+        version = repos.project_versions.get(job.project_version_id)
+        manifests = repos.artifacts.list_for_version(version.id, pipeline.KIND_MANIFEST)
+        prefix = artifact_prefix(partner_id, version.project_id, version.number)
+        manifest_sha = manifests[-1].sha256 if manifests else None
+    expected_key = pipeline.validation_report_key(prefix, result.job_id)
+    if result.report.key != expected_key or manifest_sha is None:
+        return _ReportCheck(None, "the report is not at this job's path")
+    if store is None:
+        raise ArtifactUnavailable("no artifact store is configured")
+    try:
+        body = store.read(partner_id, result.report.key)
+    except NotFound:
+        return _ReportCheck(None, "the report does not exist")
+    if hashlib.sha256(body).hexdigest() != result.report.sha256:
+        return _ReportCheck(None, "the report does not match its recorded hash")
+    try:
+        report = ValidationReport.model_validate_json(body)
+    except ValidationError:
+        return _ReportCheck(None, "the report is not valid")
+    if report.manifest_sha256 != manifest_sha:
+        return _ReportCheck(None, "the report is for a different set of files")
+    if report.results != result.results:
+        return _ReportCheck(None, "the report disagrees with the result")
+    return _ReportCheck(report)
+
+
+def _validation_started(ctx: _Context) -> Applied:
+    if not ctx.repos.generation_jobs.mark_running(ctx.job_id):
+        return Applied.DUPLICATE
+    _audit(ctx, "validation.started")
+    return Applied.APPLIED
+
+
+def _validation_failed(ctx: _Context, result: ValidationFailed) -> Applied:
+    if not ctx.repos.generation_jobs.mark_failed(ctx.job_id, result.message):
+        return Applied.DUPLICATE
+    _audit(ctx, "validation.failed", code=result.code)
+    ctx.finished_as = "failed"
+    return Applied.APPLIED
+
+
+def _validation_finished(
+    ctx: _Context, result: ValidationFinished, checked: _ReportCheck
+) -> Applied:
+    repos, version = ctx.repos, ctx.version
+    if checked.report is None:
+        log.error("validation report refused", job_id=str(ctx.job_id), reason=checked.problem)
+        if not repos.generation_jobs.mark_failed(ctx.job_id, UNEXPECTED_VALIDATION):
+            return Applied.DUPLICATE
+        _audit(ctx, "validation.failed", code="invalid_report")
+        ctx.finished_as = "failed"
+        return Applied.APPLIED
+
+    if not repos.generation_jobs.mark_succeeded(ctx.job_id):
+        return Applied.DUPLICATE
+    runs = repos.validation_runs.record(version.id, ctx.job_id, result.results)
+    stored = repos.validation_findings.add_many(version.id, runs, checked.report.findings)
+    repos.artifacts.add_artifact(
+        version.id, pipeline.KIND_VALIDATION_REPORT, result.report.key, result.report.sha256
+    )
+    # The gate is computed here from the four results, never taken from the report's own field.
+    gate = terraform_gate(result.results)
+    _audit(
+        ctx,
+        "validation.finished",
+        gate_passed=gate.passed,
+        findings=stored,
+        statuses={r.tool: r.status for r in result.results},
+    )
+    pipeline.maybe_enqueue_package(repos, version)
+    ctx.finished_as = "succeeded"
+    return Applied.APPLIED
+
+
+# -- packaging -----------------------------------------------------------------------------
+
+UNEXPECTED_PACKAGE = "The package could not be built. Please try again."
+
+
+def _package_started(ctx: _Context) -> Applied:
+    if not ctx.repos.generation_jobs.mark_running(ctx.job_id):
+        return Applied.DUPLICATE
+    _audit(ctx, "package.started")
+    return Applied.APPLIED
+
+
+def _package_failed(ctx: _Context, result: PackageFailed) -> Applied:
+    if not ctx.repos.generation_jobs.mark_failed(ctx.job_id, result.message):
+        return Applied.DUPLICATE
+    _audit(ctx, "package.failed", code=result.code)
+    ctx.finished_as = "failed"
+    return Applied.APPLIED
+
+
+def _package_succeeded(ctx: _Context, result: PackageSucceeded) -> Applied:
+    repos, version = ctx.repos, ctx.version
+    expected = base_package_key(ctx.partner_id, version.project_id, version.number)
+    if result.package.key != expected:
+        log.error("package result names an object outside the job's prefix", job_id=str(ctx.job_id))
+        if not repos.generation_jobs.mark_failed(ctx.job_id, UNEXPECTED_PACKAGE):
+            return Applied.DUPLICATE
+        _audit(ctx, "package.failed", code="invalid_result")
+        ctx.finished_as = "failed"
+        return Applied.APPLIED
+    if not repos.generation_jobs.mark_succeeded(ctx.job_id):
+        return Applied.DUPLICATE
+    repos.artifacts.add_artifact(
+        version.id, pipeline.KIND_PACKAGE_BASE, result.package.key, result.package.sha256
+    )
+    _audit(ctx, "package.succeeded", size_bytes=result.size_bytes)
+    ctx.finished_as = "succeeded"
+    return Applied.APPLIED
+
+
 class _Conflict(Exception):  # noqa: N818 - internal control flow
     pass
 
@@ -184,10 +380,12 @@ class ResultConsumer:
         sqs: QueueReceiver,
         queue_url: str,
         *,
+        store: ArtifactReader | None = None,
         wait_seconds: int = 10,
         batch_size: int = 10,
     ) -> None:
         self._db = db
+        self._store = store
         self._sqs = sqs
         self._queue_url = queue_url
         self._wait = wait_seconds
@@ -220,7 +418,7 @@ class ResultConsumer:
             log.warning("invalid result message left on queue", message_id=message.get("MessageId"))
             return False
         try:
-            outcome = apply_result(self._db, result)
+            outcome = apply_result(self._db, result, store=self._store)
         except _Conflict:
             # The success was rolled back. Record the failure in a fresh transaction.
             outcome = self._fail_after_conflict(result.job_id)
@@ -239,4 +437,4 @@ class ResultConsumer:
 
     def _fail_after_conflict(self, job_id: uuid.UUID) -> Applied:
         failed = GenerationFailed(job_id=job_id, code="graph_conflict", message=UNEXPECTED_RESULT)
-        return apply_result(self._db, failed)
+        return apply_result(self._db, failed, store=self._store)

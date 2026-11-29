@@ -20,6 +20,7 @@ from app.data.models.versions import (
     GenerationJob,
     ProjectVersion,
     TemplateVersion,
+    ValidationFinding,
     ValidationRun,
 )
 
@@ -47,5 +48,6 @@ __all__ = [
     "TemplateVersion",
     "User",
     "UserRole",
+    "ValidationFinding",
     "ValidationRun",
 ]

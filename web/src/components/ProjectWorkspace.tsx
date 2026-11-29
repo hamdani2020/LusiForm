@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Bot, ChevronRight, Clock, LogOut, PanelRightOpen } from "lucide-react";
+import { Ban, Bot, ChevronRight, Clock, LogOut, PanelRightOpen } from "lucide-react";
 import { Link } from "react-router";
 
 import type { Me } from "@/api/me";
@@ -20,6 +20,8 @@ interface ProjectWorkspaceProps {
   versionId?: string;
   /** Stage numbers marked "Stale" because the parameters changed and are not applied yet. */
   staleStages?: readonly number[];
+  /** Stage numbers marked "Blocked" because the stage's gate failed. */
+  blockedStages?: readonly number[];
   footer?: ReactNode;
   children: ReactNode;
 }
@@ -35,6 +37,9 @@ function stagePath(n: number, projectId: string, versionId?: string): string | n
   if (!versionId) return null;
   if (n === 2) return `/projects/${projectId}/versions/${versionId}/architecture`;
   if (n === 4) return `/projects/${projectId}/versions/${versionId}/estimate`;
+  if (n === 5) return `/projects/${projectId}/versions/${versionId}/terraform`;
+  if (n === 6) return `/projects/${projectId}/versions/${versionId}/terraform?tab=validation`;
+  if (n === 8) return `/projects/${projectId}/versions/${versionId}/handoff`;
   return null;
 }
 
@@ -53,6 +58,7 @@ export function ProjectWorkspace({
   stage,
   versionId,
   staleStages = [],
+  blockedStages = [],
   footer,
   children,
 }: ProjectWorkspaceProps) {
@@ -125,6 +131,7 @@ export function ProjectWorkspace({
                 const active = n === stage;
                 const to = stagePath(n, project.id, versionId);
                 const stale = staleStages.includes(n);
+                const blocked = blockedStages.includes(n);
                 const className = cn(
                   "flex items-center gap-2.5 rounded-md px-2 py-2 text-sm",
                   active ? "bg-accent font-medium text-primary" : "text-muted-foreground",
@@ -141,6 +148,12 @@ export function ProjectWorkspace({
                       <span className="flex items-center gap-1 text-[11px] font-medium text-warning">
                         <Clock className="size-3" aria-hidden="true" />
                         Stale
+                      </span>
+                    ) : null}
+                    {blocked ? (
+                      <span className="flex items-center gap-1 text-[11px] font-medium text-destructive">
+                        <Ban className="size-3" aria-hidden="true" />
+                        Blocked
                       </span>
                     ) : null}
                   </>

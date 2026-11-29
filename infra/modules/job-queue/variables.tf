@@ -29,3 +29,9 @@ variable "results_max_receive_count" {
   type        = number
   default     = 5
 }
+
+variable "validation_visibility_timeout_seconds" {
+  description = "How long a received validation job stays hidden. Longer than the validator's four tool timeouts together."
+  type        = number
+  default     = 300
+}

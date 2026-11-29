@@ -65,18 +65,29 @@ def resolve_result_queue_url(settings: WorkerSettings, client: QueueClient) -> s
 
 
 def build_handlers(settings: WorkerSettings, client: QueueClient) -> dict[str, Handler]:
-    """The job handlers this worker runs: the registered ones plus generation."""
+    """The job handlers for this process's role.
+
+    `generation` renders and packages. `validator` only validates: it runs in a task
+    with no internet and a separate queue, so it never receives another worker's jobs.
+    """
     import boto3
 
-    from app.generation import JOB_TYPE, GenerationHandler
-
+    store = cast(Any, boto3.client("s3", region_name=settings.aws_region))
+    results_url = resolve_result_queue_url(settings, client)
     handlers = dict(HANDLERS)
-    handlers[JOB_TYPE] = GenerationHandler(
-        settings,
-        cast(Any, boto3.client("s3", region_name=settings.aws_region)),
-        cast(Any, client),
-        resolve_result_queue_url(settings, client),
-    )
+    if settings.worker_role == "validator":
+        from app.validation.handler import JOB_TYPE as VALIDATE
+        from app.validation.handler import ValidationHandler
+
+        handlers[VALIDATE] = ValidationHandler(settings, store, cast(Any, client), results_url)
+        return handlers
+
+    from app.generation import JOB_TYPE, GenerationHandler
+    from app.packaging import JOB_TYPE as PACKAGE
+    from app.packaging import PackageHandler
+
+    handlers[JOB_TYPE] = GenerationHandler(settings, store, cast(Any, client), results_url)
+    handlers[PACKAGE] = PackageHandler(settings, store, cast(Any, client), results_url)
     return handlers
 
 

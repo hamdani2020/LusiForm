@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from lusiform_common import get_logger
 
+from app.artifacts import get_artifact_store
 from app.config import ApiSettings
 from app.data.database import Database
 from app.outbox import OutboxPublisher
@@ -58,9 +59,16 @@ class BackgroundRunner:
             try:
                 if publisher is None:
                     url = _resolve(sqs, self._settings.job_queue_url, self._settings.job_queue_name)
-                    from lusiform_common.messages import JOBS_QUEUE
+                    from lusiform_common.messages import JOBS_QUEUE, VALIDATION_QUEUE
 
-                    publisher = OutboxPublisher(self._db, sqs, {JOBS_QUEUE: url})
+                    queues = {JOBS_QUEUE: url}
+                    if self._settings.validation_queue_url or self._settings.validation_queue_name:
+                        queues[VALIDATION_QUEUE] = _resolve(
+                            sqs,
+                            self._settings.validation_queue_url,
+                            self._settings.validation_queue_name,
+                        )
+                    publisher = OutboxPublisher(self._db, sqs, queues)
                 published = publisher.publish_once()
                 if published:
                     log.info("outbox published", count=published)
@@ -81,6 +89,7 @@ class BackgroundRunner:
                         self._db,
                         cast(Any, sqs),
                         url,
+                        store=get_artifact_store(),
                         wait_seconds=self._settings.result_poll_wait_seconds,
                     )
                 consumer.poll_once()

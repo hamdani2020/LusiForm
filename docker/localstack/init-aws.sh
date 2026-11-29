@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs inside LocalStack when it is ready. Local dev resources only.
 #
-# The queues mirror infra/modules/job-queue: a jobs queue (API -> worker) that redrives to a
+# The queues mirror infra/modules/job-queue: a jobs queue (API -> worker) and a validation queue
+# (API -> validator) that each redrive to a
 # dead-letter queue after three receives, and a results queue (worker -> API) with its own
 # dead-letter queue. Visibility timeouts are short here so retries are quick to try locally.
 # Safe to run twice: creating a queue that exists is a no-op and the attributes are re-applied.
@@ -25,4 +26,5 @@ queue() {
 }
 
 queue lusiform-jobs-local lusiform-jobs-dlq-local 3 30
+queue lusiform-validation-local lusiform-validation-dlq-local 3 60
 queue lusiform-results-local lusiform-results-dlq-local 5 30

@@ -103,6 +103,14 @@ variable "job_queue" {
   })
 }
 
+variable "validation_queue" {
+  description = "API -> validator queue. The API only sends to it."
+  type = object({
+    url = string
+    arn = string
+  })
+}
+
 variable "result_queue" {
   description = "Worker -> API results queue. The API is its only consumer."
   type = object({

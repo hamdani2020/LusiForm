@@ -99,3 +99,27 @@ run "every_queue_denies_plain_http" {
     error_message = "a policy must be attached to every queue"
   }
 }
+
+run "validation_queue_has_its_own_dead_letter_queue_and_is_encrypted" {
+  command = apply # mocked
+
+  assert {
+    condition = alltrue([
+      aws_sqs_queue.validation.name == "lusiform-test-validation",
+      aws_sqs_queue.validation_dlq.name == "lusiform-test-validation-dlq",
+      aws_sqs_queue.validation.kms_master_key_id == var.kms_key_arn,
+      aws_sqs_queue.validation_dlq.kms_master_key_id == var.kms_key_arn,
+    ])
+    error_message = "the validation queues must be named <prefix>-validation[-dlq] and encrypted"
+  }
+
+  assert {
+    condition     = jsondecode(aws_sqs_queue.validation.redrive_policy).maxReceiveCount == 3
+    error_message = "a validation job moves to the DLQ after three receives"
+  }
+
+  assert {
+    condition     = aws_sqs_queue.validation.visibility_timeout_seconds > 120
+    error_message = "visibility must outlast the four validator timeouts combined"
+  }
+}

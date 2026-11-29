@@ -46,6 +46,10 @@ variables {
     url = "https://sqs.us-east-1.amazonaws.com/111111111111/jobs"
     arn = "arn:aws:sqs:us-east-1:111111111111:jobs"
   }
+  validation_queue = {
+    url = "https://sqs.us-east-1.amazonaws.com/111111111111/validation"
+    arn = "arn:aws:sqs:us-east-1:111111111111:validation"
+  }
   result_queue = {
     url = "https://sqs.us-east-1.amazonaws.com/111111111111/results"
     arn = "arn:aws:sqs:us-east-1:111111111111:results"
@@ -102,5 +106,40 @@ run "api_reads_prices_with_get_products_only" {
       ])
     ])
     error_message = "no wildcard actions on the API task role"
+  }
+}
+
+run "api_sends_validation_jobs_and_writes_only_packages" {
+  command = apply # mocked
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.task.statement :
+      contains(s.actions, "sqs:SendMessage") && contains(s.resources, var.validation_queue.arn)
+    ])
+    error_message = "the API must be able to enqueue validation jobs"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.task.statement :
+      !contains(s.actions, "sqs:ReceiveMessage") if contains(s.resources, var.validation_queue.arn)
+    ])
+    error_message = "the API must not consume the validation queue"
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.task.statement :
+      alltrue([for r in s.resources : endswith(r, "/packages/*")]) if contains(s.actions, "s3:PutObject")
+    ])
+    error_message = "the API may write only under a version's packages/ folder"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.task.statement : contains(s.actions, "s3:PutObject")
+    ])
+    error_message = "the API must be able to cache the full package"
   }
 }

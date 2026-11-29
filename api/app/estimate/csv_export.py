@@ -62,3 +62,16 @@ def build_csv(
     row("Monthly total (USD)", "", "", "", "", monthly_total)
     row("Annual total (USD)", "", "", "", "", annual_total)
     return out.getvalue()
+
+
+def estimate_csv(version_number: int, estimate: Any, assumption_set: Any) -> str:
+    """The CSV of a stored estimate, as the export and the full package both need it."""
+    return build_csv(
+        version_label=f"v{version_number}",
+        region=estimate.line_items_json["region"],
+        snapshot_at=estimate.price_snapshot_at,
+        assumptions=assumption_set.values_json,
+        items=estimate.line_items_json["items"],
+        monthly_total=format(estimate.monthly_total, "f"),
+        annual_total=format(estimate.annual_total, "f"),
+    )

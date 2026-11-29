@@ -12,8 +12,10 @@ import { StatusCard } from "@/components/StatusCard";
 import { Button } from "@/components/ui/button";
 import { ArchitecturePage } from "@/pages/ArchitecturePage";
 import { EstimatePage } from "@/pages/EstimatePage";
+import { HandoffPage } from "@/pages/HandoffPage";
 import { IntakePage } from "@/pages/IntakePage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
+import { TerraformPage } from "@/pages/TerraformPage";
 import { VersionHistoryPage } from "@/pages/VersionHistoryPage";
 import { VersionPage } from "@/pages/VersionPage";
 
@@ -74,6 +76,14 @@ function SignedIn() {
             <Route
               path="/projects/:projectId/versions/:versionId/estimate"
               element={<EstimatePage me={state.me} onSignOut={signOut} />}
+            />
+            <Route
+              path="/projects/:projectId/versions/:versionId/terraform"
+              element={<TerraformPage me={state.me} onSignOut={signOut} />}
+            />
+            <Route
+              path="/projects/:projectId/versions/:versionId/handoff"
+              element={<HandoffPage me={state.me} onSignOut={signOut} />}
             />
             {/* Unknown paths, including the sign-in callback URL, go to the project list. */}
             <Route path="*" element={<Navigate to="/" replace />} />

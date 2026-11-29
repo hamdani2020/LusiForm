@@ -6,8 +6,9 @@ locals {
   nat_gateway_count       = 0
   tasks_in_public_subnets = true
 
-  api_desired_count    = 1
-  worker_desired_count = 1
+  api_desired_count       = 1
+  worker_desired_count    = 1
+  validator_desired_count = 1
 
   db_instance_class        = "db.t3.micro"
   db_multi_az              = false

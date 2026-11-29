@@ -85,6 +85,32 @@ class EstimateRepository(IdRepository[Estimate]):
         stmt = self._scoped().where(Estimate.project_version_id == version_id)
         return len(list(self._session.execute(stmt).scalars()))
 
+    def get_for_version(self, version_id: uuid.UUID, estimate_id: uuid.UUID) -> Estimate:
+        """One of the version's own estimates. Another version's estimate is `NotFound`."""
+        row = self._session.execute(
+            self._scoped().where(
+                Estimate.id == estimate_id, Estimate.project_version_id == version_id
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            raise NotFound
+        return row
+
+    def number_of(self, version_id: uuid.UUID, estimate_id: uuid.UUID) -> int:
+        """1 for the version's first estimate, 2 for the next, and so on (oldest first)."""
+        ids = self._session.execute(
+            select(Estimate.id)
+            .where(
+                Estimate.partner_id == self._ctx.partner_id,
+                Estimate.project_version_id == version_id,
+            )
+            .order_by(Estimate.created_at, Estimate.id)
+        ).scalars()
+        for number, found in enumerate(ids, start=1):
+            if found == estimate_id:
+                return number
+        raise NotFound
+
 
 class AssumptionDefaultsRepository:
     """The default assumptions for the caller: the partner's own row, else the platform row."""

@@ -94,6 +94,11 @@ data "aws_iam_policy_document" "task" {
     resources = [var.job_queue.arn]
   }
   statement {
+    sid       = "EnqueueValidation"
+    actions   = ["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
+    resources = [var.validation_queue.arn]
+  }
+  statement {
     sid = "ConsumeResults"
     actions = [
       "sqs:ReceiveMessage",
@@ -113,6 +118,13 @@ data "aws_iam_policy_document" "task" {
     sid       = "ReadArtifacts"
     actions   = ["s3:GetObject"]
     resources = ["${var.artifact_bucket.arn}/*"]
+  }
+  # The full handoff package (base package, diagram, estimate CSV) is assembled by the API and
+  # cached under the version's packages/ folder. Nothing else in the bucket is writable.
+  statement {
+    sid       = "WritePackages"
+    actions   = ["s3:PutObject"]
+    resources = ["${var.artifact_bucket.arn}/*/*/*/packages/*"]
   }
   statement {
     sid       = "UsePlatformKeyForQueueAndArtifacts"

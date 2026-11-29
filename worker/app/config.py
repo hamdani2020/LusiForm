@@ -7,6 +7,7 @@ credentials in local dev), never from these settings.
 """
 
 from pathlib import Path
+from typing import Literal
 
 from lusiform_common import BaseAppSettings
 from pydantic import Field, model_validator
@@ -34,6 +35,17 @@ class WorkerSettings(BaseAppSettings):
     # all, waiting `retry_backoff_seconds`, then twice that, and so on, between them.
     max_attempts: int = Field(default=3, ge=1, le=10)
     retry_backoff_seconds: int = Field(default=30, ge=0, le=600)
+
+    # Which jobs this process runs. `generation` renders and packages; `validator` runs the four
+    # validators, in an image and a task with no internet access.
+    worker_role: Literal["generation", "validator"] = "generation"
+
+    # Validator time limits, in seconds. A tool that overruns is killed and reported `errored`,
+    # which blocks export (fail closed). Together they keep a standard project under 40 s.
+    fmt_timeout_seconds: float = Field(default=10.0, gt=0, le=300)
+    validate_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
+    tflint_timeout_seconds: float = Field(default=20.0, gt=0, le=300)
+    checkov_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
 
     # Long polling: SQS holds the request open up to this many seconds (max 20).
     poll_wait_seconds: int = Field(default=20, ge=0, le=20)

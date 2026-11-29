@@ -29,3 +29,19 @@ output "results_dlq_url" {
 output "results_dlq_arn" {
   value = aws_sqs_queue.results_dlq.arn
 }
+
+output "validation_url" {
+  value = aws_sqs_queue.validation.url
+}
+
+output "validation_arn" {
+  value = aws_sqs_queue.validation.arn
+}
+
+output "validation_dlq_url" {
+  value = aws_sqs_queue.validation_dlq.url
+}
+
+output "validation_dlq_arn" {
+  value = aws_sqs_queue.validation_dlq.arn
+}

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import ApiSettings
 from app.context import SYSTEM_USER_ID, RequestContext
 from app.data.bootstrap import BootstrapResult, bootstrap_platform_operator
+from app.data.diagrams import DiagramArtifactRepository
 from app.data.estimates import (
     AssumptionDefaultsRepository,
     AssumptionSetRepository,
@@ -45,6 +46,7 @@ from app.data.repositories import (
     UserRepository,
     UserRoleRepository,
 )
+from app.data.validation import ValidationFindingRepository, ValidationRunRepository
 
 
 class TenantRepositories:
@@ -62,6 +64,9 @@ class TenantRepositories:
         self.outbox = OutboxRepository(ctx, session)
         self.architecture_graphs = ArchitectureGraphRepository(ctx, session)
         self.artifacts = ArtifactRepository(ctx, session)
+        self.diagrams = DiagramArtifactRepository(ctx, session)
+        self.validation_runs = ValidationRunRepository(ctx, session)
+        self.validation_findings = ValidationFindingRepository(ctx, session)
         self.assumption_sets = AssumptionSetRepository(ctx, session)
         self.estimates = EstimateRepository(ctx, session)
         self.assumption_defaults = AssumptionDefaultsRepository(ctx, session)

@@ -27,3 +27,7 @@ variable "api_image_tag" {
 variable "worker_image_tag" {
   type = string
 }
+
+variable "validator_image_tag" {
+  type = string
+}

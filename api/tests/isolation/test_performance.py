@@ -12,7 +12,13 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy.orm import Session
 
-from app.data.models import Project, ProjectVersion, TemplateVersion, ValidationRun
+from app.data.models import (
+    GenerationJob,
+    Project,
+    ProjectVersion,
+    TemplateVersion,
+    ValidationRun,
+)
 from app.enums import Role
 from tests.isolation.test_versions_api import COMPLETE
 from tests.isolation.world import World
@@ -57,14 +63,24 @@ def pilot_partner(world: World) -> list[uuid.UUID]:
                 )
                 s.add(version)
                 s.flush()
+                job = GenerationJob(
+                    partner_id=world.a.partner_id,
+                    project_version_id=version.id,
+                    kind="validate",
+                    status="succeeded",
+                )
+                s.add(job)
+                s.flush()
                 for tool in ("terraform_fmt", "terraform_validate", "tflint", "checkov"):
                     s.add(
                         ValidationRun(
                             partner_id=world.a.partner_id,
                             project_version_id=version.id,
+                            validation_job_id=job.id,
                             tool=tool,
                             tool_version="1",
                             exit_code=0,
+                            status="passed",
                             severity_counts_json={},
                             created_at=datetime.now(UTC),
                         )

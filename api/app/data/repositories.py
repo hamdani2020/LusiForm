@@ -40,6 +40,7 @@ from app.enums import (
     JobStatus,
     PartnerStatus,
     Role,
+    RunStatus,
     TemplateStatus,
     UserStatus,
 )
@@ -362,6 +363,20 @@ class StatusFactsRepository:
         self._ctx = ctx
         self._session = session
 
+    def parity_passed(self, version_id: uuid.UUID) -> bool:
+        """Whether a rendered diagram of the version passed both its checks."""
+        row = self._session.execute(
+            select(DiagramArtifact.id)
+            .where(
+                DiagramArtifact.partner_id == self._ctx.partner_id,
+                DiagramArtifact.project_version_id == version_id,
+                DiagramArtifact.parity_status == CheckStatus.PASSED.value,
+                DiagramArtifact.validation_status == CheckStatus.PASSED.value,
+            )
+            .limit(1)
+        ).first()
+        return row is not None
+
     def for_project(self, project_id: uuid.UUID) -> list[VersionFacts]:
         return self._load(project_id).get(project_id, [])
 
@@ -384,18 +399,32 @@ class StatusFactsRepository:
         if not ids:
             return {}
 
-        # Latest run per (version, tool) decides whether the tool passed.
+        # A tool passed when its run in the version's latest validation job has status `passed`
+        # and counts no blocking finding. `exit_code` is not used: Checkov exits 1 for low-
+        # severity findings that do not block. An errored run (timeout, crash) never passes.
         runs = self._session.execute(
-            select(ValidationRun.project_version_id, ValidationRun.tool, ValidationRun.exit_code)
-            .where(ValidationRun.partner_id == pid, ValidationRun.project_version_id.in_(ids))
+            select(
+                ValidationRun.project_version_id,
+                ValidationRun.validation_job_id,
+                ValidationRun.tool,
+                ValidationRun.status,
+                ValidationRun.severity_counts_json,
+            )
+            .where(
+                ValidationRun.partner_id == pid,
+                ValidationRun.project_version_id.in_(ids),
+                ValidationRun.validation_job_id.is_not(None),
+            )
             .order_by(ValidationRun.created_at, ValidationRun.id)
         ).all()
-        latest_run: dict[tuple[uuid.UUID, str], int] = {}
-        for version_id, tool, exit_code in runs:
-            latest_run[(version_id, tool)] = exit_code  # later rows overwrite earlier ones
+        latest_job: dict[uuid.UUID, uuid.UUID] = {}
+        for version_id, job_id, *_ in runs:
+            latest_job[version_id] = job_id  # later rows overwrite earlier ones
         passed: dict[uuid.UUID, set[str]] = {}
-        for (version_id, tool), exit_code in latest_run.items():
-            if exit_code == 0:
+        for version_id, job_id, tool, status, counts in runs:
+            if job_id != latest_job[version_id]:
+                continue
+            if status == RunStatus.PASSED.value and int(counts.get("HIGH", 0)) == 0:
                 passed.setdefault(version_id, set()).add(tool)
 
         parity = {

@@ -33,6 +33,9 @@ services:
 
   localstack:
     image: localstack/localstack:4.9
+    networks:
+      - default
+      - isolated
     environment:
       SERVICES: s3,sqs,secretsmanager
     ports:
@@ -78,8 +81,11 @@ services:
       SERVICE_NAME: lusiform-api
       # Created by docker/localstack/init-aws.sh.
       JOB_QUEUE_NAME: lusiform-jobs-local
+      VALIDATION_QUEUE_NAME: lusiform-validation-local
       RESULT_QUEUE_NAME: lusiform-results-local
       ARTIFACT_BUCKET: lusiform-artifacts-local
+      # Where the browser reaches LocalStack, for download links.
+      ARTIFACT_PUBLIC_ENDPOINT_URL: http://localhost:4566
       # Cognito (real pool; not emulated locally). Unset means protected routes return 503.
       COGNITO_REGION: ${COGNITO_REGION:-}
       COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
@@ -135,6 +141,34 @@ services:
       localstack:
         condition: service_healthy
 
+  # Runs the Terraform validators with no route to the internet: it sits on an internal-only
+  # network shared with LocalStack, so a fetch to anywhere else fails (requirement 1.3).
+  validator:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+      target: validator-dev
+      args:
+        BUILD_DNS: ${BUILD_DNS:-}
+    environment:
+      <<: *aws-env
+      SERVICE_NAME: lusiform-validator
+      WORKER_ROLE: validator
+      # Created by docker/localstack/init-aws.sh. No DATABASE_URL: it has no database access.
+      JOB_QUEUE_NAME: lusiform-validation-local
+      RESULT_QUEUE_NAME: lusiform-results-local
+      ARTIFACT_BUCKET: lusiform-artifacts-local
+    volumes:
+      - ./worker:/app/worker
+      - ./common:/app/common
+      - ./templates:/app/templates
+      - validator_venv:/app/worker/.venv
+    networks:
+      - isolated
+    depends_on:
+      localstack:
+        condition: service_healthy
+
   web:
     build:
       context: ./web
@@ -154,7 +188,13 @@ services:
       - ./web:/app
       - web_node_modules:/app/node_modules
 
+networks:
+  # No internet: containers on it can reach each other and nothing else.
+  isolated:
+    internal: true
+
 volumes:
+  validator_venv:
   db_data:
   api_venv:
   worker_venv:

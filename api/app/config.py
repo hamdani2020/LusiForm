@@ -42,9 +42,15 @@ class ApiSettings(BaseAppSettings):
     # With neither queue set, the background publisher and result consumer do not start.
     job_queue_url: str | None = None
     job_queue_name: str | None = None
+    # The validator's own queue (it runs in a task with no internet, apart from the jobs queue).
+    validation_queue_url: str | None = None
+    validation_queue_name: str | None = None
     result_queue_url: str | None = None
     result_queue_name: str | None = None
     artifact_bucket: str | None = None
+    # Where a browser reaches S3, for download links. Unset in AWS; set locally because the
+    # API reaches LocalStack at a different address than the browser does.
+    artifact_public_endpoint_url: str | None = None
     # How often the outbox publisher looks for new messages, and the result consumer's long poll.
     outbox_poll_seconds: float = Field(default=2.0, gt=0, le=60)
     result_poll_wait_seconds: int = Field(default=10, ge=0, le=20)

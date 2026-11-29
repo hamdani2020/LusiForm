@@ -35,6 +35,8 @@ modules/
     iam.tf               API execution and task roles
   worker-service/   worker service and its logs (no database inputs at all)
     iam.tf               worker execution and task roles
+  validator-service/ the Terraform validator: own image target, queue and task role, runs in
+                    subnets with no internet route (endpoints only, see network/validator.tf)
 envs/{staging,prod}/
   main.tf           wires the modules; identical in both environments
   settings.tf       the only per-environment values (sizes, network, protection)
@@ -52,7 +54,7 @@ Two choices worth knowing when debugging:
   `modules/api-service/iam.tf`.
 
 Dependency order: `kms` → `network` → `rds`, `cognito`, `artifact_bucket`, `job_queue`,
-`ecr` → `alb`, `ecs_cluster` → `api_service`, `worker_service`.
+`ecr` → `alb`, `ecs_cluster` → `api_service`, `worker_service`, `validator_service`.
 
 To work on one service, target its module, for example
 `terraform plan -target=module.rds` or `terraform state list module.job_queue`. A change

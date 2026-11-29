@@ -27,7 +27,7 @@ from app.data.models.base import (
     updated_at_col,
     uuid_pk,
 )
-from app.enums import JobStatus, TemplateStatus
+from app.enums import JobKind, JobStatus, RunStatus, Severity, TemplateStatus
 
 
 class TemplateVersion(Base):
@@ -117,15 +117,23 @@ class Estimate(Base):
 
 
 class GenerationJob(Base):
+    """One unit of pipeline work for a version. `kind` says which: generate, validate, package."""
+
     __tablename__ = "generation_jobs"
     __table_args__ = (
         tenant_fk("project_versions", "project_version_id"),
         in_check("status", JobStatus, "status"),
+        in_check("kind", JobKind, "kind"),
+        # The target of validation_runs.validation_job_id (the same partner, by construction).
+        UniqueConstraint("id", "partner_id"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     partner_id: Mapped[uuid.UUID] = partner_fk()
     project_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=JobKind.GENERATE.value, server_default="generate"
+    )
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=JobStatus.QUEUED.value, server_default="queued"
     )
@@ -155,10 +163,15 @@ class Artifact(Base):
 
 
 class ValidationRun(Base):
-    """Append-only: one row per tool per version."""
+    """Append-only: one row per tool per validation job; the latest job's rows are current."""
 
     __tablename__ = "validation_runs"
-    __table_args__ = (tenant_fk("project_versions", "project_version_id"),)
+    __table_args__ = (
+        tenant_fk("project_versions", "project_version_id"),
+        tenant_fk("generation_jobs", "validation_job_id"),
+        in_check("status", RunStatus, "status"),
+        UniqueConstraint("id", "partner_id"),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     partner_id: Mapped[uuid.UUID] = partner_fk()
@@ -168,4 +181,36 @@ class ValidationRun(Base):
     exit_code: Mapped[int] = mapped_column(BigInteger, nullable=False)
     severity_counts_json: Mapped[dict[str, Any]] = mapped_column(nullable=False)
     summary: Mapped[str | None] = mapped_column(Text)
+    # passed, failed, or errored (timed out or crashed). Rows from before this column existed
+    # read as errored, so the gate fails closed.
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=RunStatus.ERRORED.value, server_default="errored"
+    )
+    validation_job_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True, index=True)
+    created_at: Mapped[datetime] = created_at_col()
+
+
+class ValidationFinding(Base):
+    """Append-only: one row per finding of a validation run."""
+
+    __tablename__ = "validation_findings"
+    __table_args__ = (
+        tenant_fk("project_versions", "project_version_id"),
+        tenant_fk("validation_runs", "run_id"),
+        in_check("severity", Severity, "severity"),
+        CheckConstraint("tool <> '' AND rule_id <> ''", name="tool_and_rule_not_empty"),
+        CheckConstraint("line IS NULL OR line >= 1", name="line_positive"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    partner_id: Mapped[uuid.UUID] = partner_fk()
+    project_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(nullable=False, index=True)
+    tool: Mapped[str] = mapped_column(String(50), nullable=False)
+    rule_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    severity: Mapped[str] = mapped_column(String(10), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    # Relative to the project root, and always one of the manifest's files.
+    file: Mapped[str | None] = mapped_column(String(500))
+    line: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = created_at_col()

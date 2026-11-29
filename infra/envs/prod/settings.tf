@@ -10,8 +10,9 @@ locals {
   nat_gateway_count       = 2
   tasks_in_public_subnets = false
 
-  api_desired_count    = 2 # one per AZ (Technical Design availability target)
-  worker_desired_count = 2
+  api_desired_count       = 2 # one per AZ (Technical Design availability target)
+  worker_desired_count    = 2
+  validator_desired_count = 2
 
   db_instance_class        = "db.t3.medium"
   db_multi_az              = true

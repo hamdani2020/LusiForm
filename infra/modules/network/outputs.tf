@@ -22,12 +22,13 @@ output "assign_public_ip" {
 }
 
 output "security_group_ids" {
-  description = "alb, api, worker, db."
+  description = "alb, api, worker, validator, db."
   value = {
-    alb    = aws_security_group.alb.id
-    api    = aws_security_group.api.id
-    worker = aws_security_group.worker.id
-    db     = aws_security_group.db.id
+    alb       = aws_security_group.alb.id
+    api       = aws_security_group.api.id
+    worker    = aws_security_group.worker.id
+    validator = aws_security_group.validator.id
+    db        = aws_security_group.db.id
   }
 }
 
@@ -37,4 +38,9 @@ output "api_port" {
 
 output "db_port" {
   value = var.db_port
+}
+
+output "validator_subnet_ids" {
+  description = "Subnets with no internet route, for the validator task."
+  value       = aws_subnet.validator[*].id
 }

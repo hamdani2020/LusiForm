@@ -11,6 +11,7 @@ from app.data.models import (
     Deployment,
     DeploymentPlan,
     DiagramArtifact,
+    GenerationJob,
     SandboxAccount,
     ValidationRun,
 )
@@ -23,16 +24,43 @@ from tests.isolation.world import World
 SHA = "c" * 64
 
 
-def _run(world: World, vid: str, tool: str, exit_code: int, age: int = 0) -> None:
+def _job(world: World, vid: str) -> uuid.UUID:
+    """A finished validation job for the version. Runs belong to a job; the latest job counts."""
+    with Session(world.engine) as s:
+        job = GenerationJob(
+            partner_id=world.a.partner_id,
+            project_version_id=uuid.UUID(vid),
+            kind="validate",
+            status="succeeded",
+        )
+        s.add(job)
+        s.commit()
+        return job.id
+
+
+def _run(
+    world: World,
+    vid: str,
+    tool: str,
+    exit_code: int,
+    age: int = 0,
+    *,
+    job: uuid.UUID | None = None,
+    status: str | None = None,
+    high: int = 0,
+) -> None:
+    job = job or _job(world, vid)
     with Session(world.engine) as s:
         s.add(
             ValidationRun(
                 partner_id=world.a.partner_id,
                 project_version_id=uuid.UUID(vid),
+                validation_job_id=job,
                 tool=tool,
                 tool_version="1",
                 exit_code=exit_code,
-                severity_counts_json={},
+                status=status or ("passed" if exit_code == 0 else "failed"),
+                severity_counts_json={"HIGH": high, "MEDIUM": 0, "LOW": 0},
                 created_at=datetime.now(UTC) - timedelta(seconds=age),
             )
         )
@@ -40,8 +68,9 @@ def _run(world: World, vid: str, tool: str, exit_code: int, age: int = 0) -> Non
 
 
 def _validate(world: World, vid: str) -> None:
+    job = _job(world, vid)
     for tool in REQUIRED_TOOLS:
-        _run(world, vid, tool, 0)
+        _run(world, vid, tool, 0, job=job)
     with Session(world.engine) as s:
         s.add(
             DiagramArtifact(
@@ -114,8 +143,9 @@ def test_new_project_and_version_are_draft(world: World) -> None:
 def test_validation_makes_a_version_validated(world: World) -> None:
     pid = _project(world)
     vid = _cut(world, pid).json()["id"]
+    partial = _job(world, vid)
     for tool in sorted(REQUIRED_TOOLS)[:3]:
-        _run(world, vid, tool, 0)
+        _run(world, vid, tool, 0, job=partial)
     assert _status(world, pid, vid) == "draft"  # one tool and parity still missing
     _validate(world, vid)
     assert _status(world, pid, vid) == "validated"
@@ -123,12 +153,65 @@ def test_validation_makes_a_version_validated(world: World) -> None:
     assert _listed(world, pid)[vid] == "validated"
 
 
-def test_latest_run_per_tool_decides(world: World) -> None:
+def test_latest_validation_job_decides(world: World) -> None:
     pid = _project(world)
     vid = _cut(world, pid).json()["id"]
     _validate(world, vid)
-    _run(world, vid, "checkov", 1)  # a newer failing run
+    _run(world, vid, "checkov", 1)  # a newer job whose only result is a failing checkov
     assert _status(world, pid, vid) == "draft"
+
+
+def test_a_run_counts_by_status_not_by_exit_code(world: World) -> None:
+    pid = _project(world)
+    vid = _cut(world, pid).json()["id"]
+    job = _job(world, vid)
+    for tool in REQUIRED_TOOLS:
+        # Checkov exits 1 when it finds only low-severity issues; the run still passed.
+        _run(world, vid, tool, 1, job=job, status="passed")
+    with Session(world.engine) as s:
+        s.add(
+            DiagramArtifact(
+                partner_id=world.a.partner_id,
+                project_version_id=uuid.UUID(vid),
+                validation_status="passed",
+                parity_status="passed",
+            )
+        )
+        s.commit()
+    assert _status(world, pid, vid) == "validated"
+
+
+def test_an_errored_run_or_a_passed_run_with_high_findings_never_validates(world: World) -> None:
+    pid = _project(world)
+    errored = _cut(world, pid).json()["id"]
+    job = _job(world, errored)
+    for tool in REQUIRED_TOOLS:
+        _run(world, errored, tool, 0, job=job, status="errored" if tool == "tflint" else "passed")
+    inconsistent = _cut(world, pid).json()["id"]
+    job = _job(world, inconsistent)
+    for tool in REQUIRED_TOOLS:
+        _run(
+            world,
+            inconsistent,
+            tool,
+            0,
+            job=job,
+            status="passed",
+            high=1 if tool == "checkov" else 0,
+        )
+    with Session(world.engine) as s:
+        for vid in (errored, inconsistent):
+            s.add(
+                DiagramArtifact(
+                    partner_id=world.a.partner_id,
+                    project_version_id=uuid.UUID(vid),
+                    validation_status="passed",
+                    parity_status="passed",
+                )
+            )
+        s.commit()
+    assert _status(world, pid, errored) == "draft"
+    assert _status(world, pid, inconsistent) == "draft"
 
 
 def test_parameter_edit_after_validation_needs_regeneration(world: World) -> None:

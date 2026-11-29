@@ -18,7 +18,7 @@ from app.enums import Role
 from app.errors import NotAuthorized, NotFound
 from app.estimate import records
 from app.estimate.assumptions import Assumptions
-from app.estimate.csv_export import build_csv
+from app.estimate.csv_export import estimate_csv
 from app.estimate.pricing import (
     BotoPricingClient,
     MissingPrice,
@@ -258,15 +258,7 @@ def export_csv(
             estimate, aset = records.current_estimate(
                 repos, store, prices, ctx.partner_id, version.id
             )
-            body = build_csv(
-                version_label=f"v{version.number}",
-                region=estimate.line_items_json["region"],
-                snapshot_at=estimate.price_snapshot_at,
-                assumptions=aset.values_json,
-                items=estimate.line_items_json["items"],
-                monthly_total=format(estimate.monthly_total, "f"),
-                annual_total=format(estimate.annual_total, "f"),
-            )
+            body = estimate_csv(version.number, estimate, aset)
             number = version.number
     except (
         records.GraphNotReady,

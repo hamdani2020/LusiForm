@@ -33,6 +33,28 @@ class JobStatus(StrEnum):
     FAILED = "failed"
 
 
+class JobKind(StrEnum):
+    """What a `generation_jobs` row does. All pipeline work shares one job table."""
+
+    GENERATE = "generate"
+    VALIDATE = "validate"
+    PACKAGE = "package"
+
+
+class RunStatus(StrEnum):
+    """Result of one validator: `errored` means it timed out or crashed (the gate fails closed)."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    ERRORED = "errored"
+
+
+class Severity(StrEnum):
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+
+
 class SandboxStatus(StrEnum):
     PENDING = "pending"
     VERIFIED = "verified"

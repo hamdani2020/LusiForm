@@ -40,7 +40,35 @@ RUN if [ -n "$BUILD_DNS" ]; then echo "nameserver $BUILD_DNS" > /etc/resolv.conf
 FROM base AS dev
 CMD ["python", "-m", "app.main"]
 
+# The validator: the same tools, plus the AWS provider in a filesystem mirror so that
+# `terraform init` needs no network. It runs as its own ECS task in subnets with no internet
+# route (validation-and-packaging requirement 1.3). The provider version is the one the
+# template's committed lock file records; a test fails if the two drift.
+FROM base AS validator-base
+ARG AWS_PROVIDER_VERSION=5.100.0
+COPY docker/terraform-mirror.rc /etc/terraform-mirror.rc
+RUN if [ -n "$BUILD_DNS" ]; then echo "nameserver $BUILD_DNS" > /etc/resolv.conf; fi \
+    && mkdir -p /opt/terraform-mirror /tmp/mirror-src \
+    && printf 'terraform {\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n      version = "= %s"\n    }\n  }\n}\n' "$AWS_PROVIDER_VERSION" > /tmp/mirror-src/main.tf \
+    && cd /tmp/mirror-src && terraform providers mirror /opt/terraform-mirror \
+    && rm -rf /tmp/mirror-src
+ENV TF_CLI_CONFIG_FILE=/etc/terraform-mirror.rc \
+    TF_IN_AUTOMATION=1 \
+    WORKER_ROLE=validator
+
+FROM validator-base AS validator-dev
+CMD ["python", "-m", "app.main"]
+
+FROM validator-base AS validator
+COPY worker/ .
+COPY templates/template_tools /app/templates/template_tools
+COPY templates/startup /app/templates/startup
+RUN useradd --system --uid 10001 lusiform
+USER lusiform
+CMD ["python", "-m", "app.main"]
+
 FROM base AS prod
+ENV WORKER_ROLE=generation
 COPY worker/ .
 # The template versions the renderer builds from, pinned in the image: no network fetch at run time.
 COPY templates/template_tools /app/templates/template_tools

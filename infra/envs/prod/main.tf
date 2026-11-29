@@ -87,7 +87,7 @@ module "ecr" {
   source = "../../modules/ecr"
 
   name_prefix  = local.name_prefix
-  repositories = ["api", "worker"]
+  repositories = ["api", "worker", "validator"]
   kms_key_arn  = module.kms.key_arn
 }
 
@@ -144,6 +144,10 @@ module "api_service" {
     url = module.job_queue.url
     arn = module.job_queue.arn
   }
+  validation_queue = {
+    url = module.job_queue.validation_url
+    arn = module.job_queue.validation_arn
+  }
   result_queue = {
     url = module.job_queue.results_url
     arn = module.job_queue.results_arn
@@ -172,6 +176,36 @@ module "worker_service" {
   job_queue = {
     url = module.job_queue.url
     arn = module.job_queue.arn
+  }
+  result_queue = {
+    url = module.job_queue.results_url
+    arn = module.job_queue.results_arn
+  }
+  artifact_bucket = {
+    name = module.artifact_bucket.bucket
+    arn  = module.artifact_bucket.arn
+  }
+}
+
+# Runs the Terraform validators in subnets with no internet route. Its own image target, queue
+# and task role: it can read a version's files and write its report, nothing more.
+module "validator_service" {
+  source = "../../modules/validator-service"
+
+  name_prefix        = local.name_prefix
+  environment        = local.environment
+  cluster_id         = module.ecs_cluster.id
+  image              = "${module.ecr.repository_urls["validator"]}:${var.validator_image_tag}"
+  ecr_repository_arn = module.ecr.repository_arns["validator"]
+  desired_count      = local.validator_desired_count
+  subnet_ids         = module.network.validator_subnet_ids
+  security_group_id  = module.network.security_group_ids.validator
+  kms_key_arn        = module.kms.key_arn
+  log_retention_days = local.log_retention_days
+
+  validation_queue = {
+    url = module.job_queue.validation_url
+    arn = module.job_queue.validation_arn
   }
   result_queue = {
     url = module.job_queue.results_url

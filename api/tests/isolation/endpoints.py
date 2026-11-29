@@ -132,6 +132,36 @@ ENDPOINTS: list[Endpoint] = [
             ("GET", "estimate.csv", None),
         )
     ],
+    # The Terraform stage (validation-and-packaging): files, validation results, report.
+    *[
+        Endpoint(
+            "GET",
+            f"/api/projects/{{project_id}}/versions/{{version_id}}/{tail}",
+            Kind.TENANT,
+            {"project_id": "seed_project_id", "version_id": "version_id"},
+            query=query,
+        )
+        for tail, query in (
+            ("files", {}),
+            ("files/content", {"path": "version_id"}),
+            ("validation", {}),
+            ("validation/findings", {}),
+            ("validation/report", {}),
+        )
+    ],
+    Endpoint(
+        "GET",
+        "/api/projects/{project_id}/versions/{version_id}/handoff",
+        Kind.TENANT,
+        {"project_id": "seed_project_id", "version_id": "version_id"},
+    ),
+    Endpoint(
+        "POST",
+        "/api/projects/{project_id}/versions/{version_id}/downloads",
+        Kind.TENANT,
+        {"project_id": "seed_project_id", "version_id": "version_id"},
+        body={"kind": "base"},
+    ),
     # Platform-global, read-only template catalog: same for every partner, no tenant rows.
     Endpoint("GET", "/api/templates/startup/current/schema", Kind.COLLECTION),
 ]

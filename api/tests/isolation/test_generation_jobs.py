@@ -61,7 +61,7 @@ def job_of(world: World, version_id: str) -> Any:
     found = rows(
         world,
         "SELECT id, status, error, started_at, finished_at FROM generation_jobs "
-        "WHERE project_version_id = :v ORDER BY created_at DESC",
+        "WHERE project_version_id = :v AND kind = 'generate' ORDER BY created_at DESC",
         v=version_id,
     )
     return found[0]
@@ -269,7 +269,15 @@ def test_requesting_generation_returns_the_existing_job_without_a_duplicate(worl
     assert first.status_code == second.status_code == 202
     assert first.json()["id"] == second.json()["id"] == str(job_of(world, version["id"]).id)
     assert first.json()["status"] == "queued"
-    assert count(world, "generation_jobs", "project_version_id = :v", v=version["id"]) == 1
+    assert (
+        count(
+            world,
+            "generation_jobs",
+            "project_version_id = :v AND kind = 'generate'",
+            v=version["id"],
+        )
+        == 1
+    )
     assert count(world, "outbox", "partner_id = :p", p=world.a.partner_id) == 1
 
 
@@ -281,7 +289,15 @@ def test_a_running_or_succeeded_job_is_returned_too(world: World) -> None:
     apply_result(world.db, succeeded_for(world, version, job_id))
     again = generate(world, pid, version["id"]).json()
     assert (again["id"], again["status"]) == (str(job_id), "succeeded")
-    assert count(world, "generation_jobs", "project_version_id = :v", v=version["id"]) == 1
+    assert (
+        count(
+            world,
+            "generation_jobs",
+            "project_version_id = :v AND kind = 'generate'",
+            v=version["id"],
+        )
+        == 1
+    )
 
 
 def test_only_a_failed_job_is_replaced_by_a_new_one(world: World) -> None:
@@ -293,7 +309,15 @@ def test_only_a_failed_job_is_replaced_by_a_new_one(world: World) -> None:
     new = generate(world, pid, version["id"]).json()
     assert new["id"] != str(first_id)
     assert new["status"] == "queued"
-    assert count(world, "generation_jobs", "project_version_id = :v", v=version["id"]) == 2
+    assert (
+        count(
+            world,
+            "generation_jobs",
+            "project_version_id = :v AND kind = 'generate'",
+            v=version["id"],
+        )
+        == 2
+    )
     assert count(world, "outbox", "partner_id = :p", p=world.a.partner_id) == 2
     # And while that one is queued, a further request returns it.
     assert generate(world, pid, version["id"]).json()["id"] == new["id"]
@@ -316,7 +340,15 @@ def test_the_generate_request_is_idempotent_by_key(world: World) -> None:
     a = generate(world, pid, version["id"], key="gen-1")
     b = generate(world, pid, version["id"], key="gen-1")
     assert a.json() == b.json()
-    assert count(world, "generation_jobs", "project_version_id = :v", v=version["id"]) == 2
+    assert (
+        count(
+            world,
+            "generation_jobs",
+            "project_version_id = :v AND kind = 'generate'",
+            v=version["id"],
+        )
+        == 2
+    )
 
 
 def test_job_status_and_a_safe_error(world: World) -> None:
@@ -366,7 +398,13 @@ def test_the_latest_job_of_a_version_can_be_read_without_starting_one(world: Wor
     failed = world.client().get(url, headers=h).json()
     assert (failed["status"], failed["error"]) == ("failed", "Failed.")
     assert (
-        count(world, "generation_jobs", "project_version_id = :v", v=version["id"]) == 1
+        count(
+            world,
+            "generation_jobs",
+            "project_version_id = :v AND kind = 'generate'",
+            v=version["id"],
+        )
+        == 1
     )  # a read
 
     new = generate(world, pid, version["id"]).json()

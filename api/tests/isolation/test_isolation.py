@@ -74,14 +74,15 @@ REPOSITORY_COVERED = {
     "artifacts",
     "assumption_sets",
     "estimates",
+    "validation_runs",
+    "validation_findings",
+    "diagram_artifacts",
 }
 NO_REPOSITORY_YET = {
     # Read through AssumptionDefaultsRepository, which is not a TenantRepository: the platform
     # default row has no partner. It only ever returns the caller's own row, else that one.
     "assumption_defaults",
-    "validation_runs",
     "sandbox_accounts",
-    "diagram_artifacts",
     "deployment_plans",
     "plan_approvals",
     "deployments",

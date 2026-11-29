@@ -29,7 +29,7 @@ from app.data.models import (
     Project,
     ProjectVersion,
 )
-from app.enums import JobStatus
+from app.enums import JobKind, JobStatus
 from app.errors import NotFound
 
 REUSABLE_STATUSES = (JobStatus.QUEUED.value, JobStatus.RUNNING.value, JobStatus.SUCCEEDED.value)
@@ -58,20 +58,27 @@ class GenerationJobRepository(IdRepository[GenerationJob]):
             raise NotFound
         return row
 
-    def latest_for_version(self, version_id: uuid.UUID) -> GenerationJob | None:
+    def latest_for_version(
+        self, version_id: uuid.UUID, kind: JobKind = JobKind.GENERATE
+    ) -> GenerationJob | None:
         stmt = (
             self._scoped()
-            .where(GenerationJob.project_version_id == version_id)
+            .where(GenerationJob.project_version_id == version_id, GenerationJob.kind == kind.value)
             .order_by(GenerationJob.created_at.desc(), GenerationJob.id.desc())
             .limit(1)
         )
         return self._session.execute(stmt).scalar_one_or_none()
 
-    def create(self, version_id: uuid.UUID) -> GenerationJob:
-        return self._add(project_version_id=version_id, status=JobStatus.QUEUED.value)
+    def create(self, version_id: uuid.UUID, kind: JobKind = JobKind.GENERATE) -> GenerationJob:
+        return self._add(
+            project_version_id=version_id, kind=kind.value, status=JobStatus.QUEUED.value
+        )
 
-    def get_or_create(self, version_id: uuid.UUID) -> tuple[GenerationJob, bool]:
-        """The version's queued, running or succeeded job, or a new one after a failure.
+    def get_or_create(
+        self, version_id: uuid.UUID, kind: JobKind = JobKind.GENERATE
+    ) -> tuple[GenerationJob, bool]:
+        """The version's queued, running or succeeded job of this kind, or a new one after a
+        failure.
 
         Locks the project row so two concurrent requests cannot both start a job.
         Returns `(job, created)`. The caller adds the outbox message when `created`.
@@ -95,6 +102,7 @@ class GenerationJobRepository(IdRepository[GenerationJob]):
             self._scoped()
             .where(
                 GenerationJob.project_version_id == version_id,
+                GenerationJob.kind == kind.value,
                 GenerationJob.status.in_(REUSABLE_STATUSES),
             )
             .order_by(GenerationJob.created_at.desc(), GenerationJob.id.desc())
@@ -102,7 +110,7 @@ class GenerationJobRepository(IdRepository[GenerationJob]):
         ).scalar_one_or_none()
         if existing is not None:
             return existing, False
-        return self.create(version_id), True
+        return self.create(version_id, kind), True
 
     # -- transitions: each is a conditional update, so a repeated message changes nothing --
 
@@ -220,6 +228,7 @@ class JobOwner:
 
     partner_id: uuid.UUID
     version_id: uuid.UUID
+    kind: str  # generate, validate or package
 
 
 class OutboxPublisherRepository:
@@ -263,11 +272,11 @@ class JobDirectoryRepository:
 
     def owner_of(self, job_id: uuid.UUID) -> JobOwner | None:
         row = self._session.execute(
-            select(GenerationJob.partner_id, GenerationJob.project_version_id).where(
-                GenerationJob.id == job_id
-            )
+            select(
+                GenerationJob.partner_id, GenerationJob.project_version_id, GenerationJob.kind
+            ).where(GenerationJob.id == job_id)
         ).one_or_none()
-        return None if row is None else JobOwner(row[0], row[1])
+        return None if row is None else JobOwner(row[0], row[1], row[2])
 
 
 class SystemRepositories:

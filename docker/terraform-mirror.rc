@@ -1,0 +1,14 @@
+# Terraform CLI configuration for the validator image.
+#
+# `terraform init` reads providers from the filesystem mirror baked into the image and never
+# from the network, so the validator needs no outbound access. Anything outside the mirror is
+# refused rather than downloaded.
+provider_installation {
+  filesystem_mirror {
+    path    = "/opt/terraform-mirror"
+    include = ["registry.terraform.io/hashicorp/*"]
+  }
+  direct {
+    exclude = ["registry.terraform.io/hashicorp/*"]
+  }
+}

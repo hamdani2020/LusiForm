@@ -43,7 +43,8 @@ from template_tools.schema import SchemaError, load_schema, validate_parameters
 
 from app.config import WorkerSettings
 from app.graph import GraphError, build_graph, canonical_bytes, graph_sha256
-from app.jobs import Job, LeaveOnQueue, RetryLater
+from app.job_errors import JobFailure, TransientError, classify, retry_or_give_up
+from app.jobs import Job
 from app.render import (
     RenderError,
     build_manifest,
@@ -56,35 +57,7 @@ from app.render import (
 log = get_logger("worker.generation")
 
 JOB_TYPE = "generate"
-_MAX_BACKOFF_SECONDS = 900
 _SAFE_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
-_TRANSIENT_CODES = frozenset(
-    {
-        "Throttling",
-        "ThrottlingException",
-        "SlowDown",
-        "RequestTimeout",
-        "RequestLimitExceeded",
-        "ServiceUnavailable",
-        "InternalError",
-        "InternalFailure",
-        "500",
-        "503",
-    }
-)
-
-
-class TransientError(Exception):
-    """Something that may work on the next try (throttling, a timeout)."""
-
-
-class JobFailure(Exception):  # noqa: N818 - domain name
-    """The job cannot succeed. `code` is machine-readable; `message` is safe to show."""
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(code)
-        self.code = code
-        self.message = message
 
 
 class ObjectStore(Protocol):
@@ -156,7 +129,7 @@ class GenerationHandler:
         log.info("generation succeeded", job_id=str(request.job_id))
 
     def _retry_or_give_up(self, job: Job, request: GenerateJob) -> None:
-        if job.receive_count >= self._settings.max_attempts:
+        def give_up() -> None:
             log.error(
                 "generation gave up after transient errors",
                 job_id=str(request.job_id),
@@ -170,12 +143,8 @@ class GenerationHandler:
                     "Please try again later.",
                 )
             )
-            raise LeaveOnQueue("attempts exhausted; SQS moves the message to the dead-letter queue")
-        delay = min(
-            self._settings.retry_backoff_seconds * 2 ** (job.receive_count - 1),
-            _MAX_BACKOFF_SECONDS,
-        )
-        raise RetryLater(delay)
+
+        retry_or_give_up(job, self._settings, give_up=give_up)
 
     # -- the work ------------------------------------------------------------------------
 
@@ -245,14 +214,9 @@ class GenerationHandler:
             self._store.put_object(
                 Bucket=self._bucket, Key=key, Body=body, ContentType=content_type
             )
-        except ClientError as exc:
-            error = exc.response.get("Error", {})
-            status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
-            if error.get("Code") in _TRANSIENT_CODES or int(status) >= 500:
-                raise TransientError from exc
-            raise JobFailure("storage_rejected", "Artifact storage rejected the upload.") from exc
-        except BotoCoreError as exc:  # connection errors, timeouts
-            raise TransientError from exc
+        except (ClientError, BotoCoreError) as exc:
+            failure = JobFailure("storage_rejected", "Artifact storage rejected the upload.")
+            raise classify(exc, rejected=failure) from exc
 
     def _publish(self, message: BaseModel) -> None:
         self._results.send_message(

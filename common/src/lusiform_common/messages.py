@@ -20,7 +20,11 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from lusiform_common.validation import ToolResult
+
 JOBS_QUEUE = "jobs"
+# The validator runs in its own task with no internet, so it has its own queue.
+VALIDATION_QUEUE = "validation"
 
 _SHA256 = r"^[0-9a-f]{64}$"
 _SEMVER = r"^\d+\.\d+\.\d+$"
@@ -84,13 +88,94 @@ class GenerationFailed(_Message):
     message: Annotated[str, Field(min_length=1, max_length=300)]
 
 
-GenerationResult = Annotated[
-    GenerationStarted | GenerationSucceeded | GenerationFailed, Field(discriminator="type")
-]
+class ValidateJob(_Message):
+    """Run the four validators on a version's rendered project."""
+
+    type: Literal["validate"] = "validate"
+    job_id: uuid.UUID
+    partner_id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: Annotated[int, Field(ge=1)]
+    template: Annotated[str, Field(pattern=_TEMPLATE)]
+    template_version: Annotated[str, Field(pattern=_SEMVER)]
+    # The manifest recorded when the project was generated. The validator refuses a manifest
+    # that does not hash to this.
+    manifest_sha256: Annotated[str, Field(pattern=_SHA256)]
+
+
+class PackageJob(_Message):
+    """Build the deterministic base package for a version that passed the export gate."""
+
+    type: Literal["package"] = "package"
+    job_id: uuid.UUID
+    partner_id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: Annotated[int, Field(ge=1)]
+    manifest_sha256: Annotated[str, Field(pattern=_SHA256)]
+    # The validation report to include, from the validation job that passed the gate.
+    report: StoredObject
+
+
+class ValidationStarted(_Message):
+    type: Literal["validation.started"] = "validation.started"
+    job_id: uuid.UUID
+
+
+class ValidationFinished(_Message):
+    """All four validators ran (some may have failed or errored). The report holds the findings."""
+
+    type: Literal["validation.finished"] = "validation.finished"
+    job_id: uuid.UUID
+    results: Annotated[list[ToolResult], Field(min_length=1, max_length=8)]
+    report: StoredObject
+
+
+class ValidationFailed(_Message):
+    """The validation could not run at all (for example the files do not match the manifest)."""
+
+    type: Literal["validation.failed"] = "validation.failed"
+    job_id: uuid.UUID
+    code: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,49}$")]
+    message: Annotated[str, Field(min_length=1, max_length=300)]
+
+
+class PackageStarted(_Message):
+    type: Literal["package.started"] = "package.started"
+    job_id: uuid.UUID
+
+
+class PackageSucceeded(_Message):
+    type: Literal["package.succeeded"] = "package.succeeded"
+    job_id: uuid.UUID
+    package: StoredObject
+    size_bytes: Annotated[int, Field(ge=1)]
+
+
+class PackageFailed(_Message):
+    type: Literal["package.failed"] = "package.failed"
+    job_id: uuid.UUID
+    code: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,49}$")]
+    message: Annotated[str, Field(min_length=1, max_length=300)]
+
+
+Result = (
+    GenerationStarted
+    | GenerationSucceeded
+    | GenerationFailed
+    | ValidationStarted
+    | ValidationFinished
+    | ValidationFailed
+    | PackageStarted
+    | PackageSucceeded
+    | PackageFailed
+)
+GenerationResult = Annotated[Result, Field(discriminator="type")]
 _RESULTS: TypeAdapter[GenerationResult] = TypeAdapter(GenerationResult)
 
 
-def parse_result(body: str) -> GenerationStarted | GenerationSucceeded | GenerationFailed:
+def parse_result(body: str) -> Result:
     """Parse a results-queue message body. Raises `pydantic.ValidationError` if it is invalid."""
     return _RESULTS.validate_json(body)
 
@@ -98,3 +183,12 @@ def parse_result(body: str) -> GenerationStarted | GenerationSucceeded | Generat
 def artifact_prefix(partner_id: uuid.UUID, project_id: uuid.UUID, version_number: int) -> str:
     """The folder one version's artifacts live in. The partner id is always the first part."""
     return f"{partner_id}/{project_id}/v{version_number}/"
+
+
+def base_package_key(partner_id: uuid.UUID, project_id: uuid.UUID, version_number: int) -> str:
+    """Where a version's base package (Terraform project, README, validation report) is stored.
+
+    The key holds only identifiers. The file name a consultant sees is set when the download
+    link is made.
+    """
+    return f"{artifact_prefix(partner_id, project_id, version_number)}packages/base.zip"

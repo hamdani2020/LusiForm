@@ -134,6 +134,24 @@ class FakeS3:
         self.objects: dict[str, bytes] = {}
         self.reads: list[str] = []
         self.writes: list[str] = []
+        self.presigned: list[dict[str, Any]] = []
+
+    def generate_presigned_url(
+        self,
+        operation: str,
+        *,
+        Params: dict[str, Any],
+        ExpiresIn: int,  # noqa: N803
+    ) -> str:
+        self.presigned.append({"operation": operation, "expires": ExpiresIn, **Params})
+        return f"https://s3.test/{Params['Bucket']}/{Params['Key']}?X-Amz-Expires={ExpiresIn}"
+
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:  # noqa: N803
+        if Key not in self.objects:
+            from botocore.exceptions import ClientError
+
+            raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        return {"ContentLength": len(self.objects[Key])}
 
     def put_object(self, *, Bucket: str, Key: str, Body: bytes, **_: Any) -> None:  # noqa: N803
         self.writes.append(Key)
