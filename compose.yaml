@@ -93,6 +93,8 @@ services:
       - ./web/src/generated:/app/web/src/generated
       # Read-only, for the test that keeps api/app/parameter_schema.py in step with the template.
       - ./templates:/app/templates:ro
+      # The worker's golden graphs, so estimate tests price the graphs the worker really builds.
+      - ./worker/tests/golden:/app/worker/tests/golden:ro
       - api_venv:/app/api/.venv
     depends_on:
       db:

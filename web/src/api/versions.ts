@@ -55,3 +55,28 @@ export function compareVersions(
   const params = new URLSearchParams({ a, b });
   return api.get<VersionCompare>(`/api/projects/${projectId}/versions/compare?${params}`);
 }
+
+/** One parameter that changed in an edit: dotted name, old and new value. */
+export interface ParameterChange {
+  parameter: string;
+  from: unknown;
+  to: unknown;
+}
+
+export interface ParametersEdited {
+  version: Version;
+  changed: ParameterChange[];
+}
+
+/** Creates a new version with the full parameter set. The source version is unchanged. */
+export function updateParameters(
+  api: Api,
+  projectId: string,
+  versionId: string,
+  parameters: Record<string, Record<string, unknown>>,
+): Promise<ParametersEdited> {
+  return api.put<ParametersEdited>(
+    `/api/projects/${projectId}/versions/${versionId}/parameters`,
+    { parameters },
+  );
+}

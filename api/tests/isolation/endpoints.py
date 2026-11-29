@@ -99,7 +99,39 @@ ENDPOINTS: list[Endpoint] = [
         Kind.TENANT,
         {"project_id": "seed_project_id", "version_id": "version_id"},
     ),
+    Endpoint(
+        "GET",
+        "/api/projects/{project_id}/versions/{version_id}/generation",
+        Kind.TENANT,
+        {"project_id": "seed_project_id", "version_id": "version_id"},
+    ),
     Endpoint("GET", "/api/jobs/{job_id}", Kind.TENANT, {"job_id": "job_id"}),
+    *[
+        Endpoint(
+            method,
+            f"/api/projects/{{project_id}}/versions/{{version_id}}/{tail}",
+            Kind.TENANT,
+            {"project_id": "seed_project_id", "version_id": "version_id"},
+            body=body,
+        )
+        for method, tail, body in (
+            ("GET", "graph", None),
+            ("GET", "estimate", None),
+            (
+                "PUT",
+                "assumptions",
+                {
+                    "requests_per_month": 1,
+                    "database_storage_gb": 1,
+                    "data_transfer_out_gb": 1,
+                    "runtime_hours_per_month": 1,
+                    "avg_log_bytes_per_request": 1,
+                },
+            ),
+            ("POST", "estimate/refresh", None),
+            ("GET", "estimate.csv", None),
+        )
+    ],
     # Platform-global, read-only template catalog: same for every partner, no tenant rows.
     Endpoint("GET", "/api/templates/startup/current/schema", Kind.COLLECTION),
 ]

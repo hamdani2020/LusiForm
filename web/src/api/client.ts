@@ -23,6 +23,8 @@ export interface Api {
   /** Write requests carry an `Idempotency-Key`, so a retried request is not applied twice. */
   post<T>(path: string, body?: unknown): Promise<T>;
   put<T>(path: string, body?: unknown): Promise<T>;
+  /** A text response, such as a CSV file. */
+  getText(path: string): Promise<string>;
 }
 
 type Method = "GET" | "POST" | "PUT";
@@ -87,7 +89,7 @@ export function createApi(
     return fetchImpl(`${baseUrl}${path}`, init);
   }
 
-  async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  async function request(method: Method, path: string, body?: unknown): Promise<Response> {
     // One key per call, reused if the call is retried after a token refresh.
     const key = method === "GET" ? null : newKey();
     let response = await send(method, path, body, key);
@@ -99,12 +101,16 @@ export function createApi(
       throw new ApiError(401, "Your session has ended");
     }
     if (!response.ok) throw await errorFrom(response);
-    return (await response.json()) as T;
+    return response;
   }
 
+  const json = async <T>(method: Method, path: string, body?: unknown): Promise<T> =>
+    (await (await request(method, path, body)).json()) as T;
+
   return {
-    get: <T>(path: string) => request<T>("GET", path),
-    post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
-    put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
+    get: <T>(path: string) => json<T>("GET", path),
+    post: <T>(path: string, body?: unknown) => json<T>("POST", path, body),
+    put: <T>(path: string, body?: unknown) => json<T>("PUT", path, body),
+    getText: async (path: string) => (await request("GET", path)).text(),
   };
 }

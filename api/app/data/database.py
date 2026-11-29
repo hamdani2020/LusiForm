@@ -15,6 +15,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import ApiSettings
 from app.context import SYSTEM_USER_ID, RequestContext
 from app.data.bootstrap import BootstrapResult, bootstrap_platform_operator
+from app.data.estimates import (
+    AssumptionDefaultsRepository,
+    AssumptionSetRepository,
+    EstimateRepository,
+    PriceCacheRepository,
+)
 from app.data.generation import (
     ArchitectureGraphRepository,
     ArtifactRepository,
@@ -56,6 +62,10 @@ class TenantRepositories:
         self.outbox = OutboxRepository(ctx, session)
         self.architecture_graphs = ArchitectureGraphRepository(ctx, session)
         self.artifacts = ArtifactRepository(ctx, session)
+        self.assumption_sets = AssumptionSetRepository(ctx, session)
+        self.estimates = EstimateRepository(ctx, session)
+        self.assumption_defaults = AssumptionDefaultsRepository(ctx, session)
+        self.price_cache = PriceCacheRepository(ctx, session)
         self.audit_events = AuditEventRepository(ctx, session)
         self.idempotency_keys = IdempotencyKeyRepository(ctx, session)
         self.partner = CurrentPartnerRepository(ctx, session)

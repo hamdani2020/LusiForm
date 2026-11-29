@@ -350,6 +350,42 @@ def test_an_unknown_job_is_404(world: World) -> None:
     assert r.status_code == 404
 
 
+def test_the_latest_job_of_a_version_can_be_read_without_starting_one(world: World) -> None:
+    pid, version = one_version(world)
+    h = world.a[Role.CONSULTANT].headers
+    url = f"/api/projects/{pid}/versions/{version['id']}/generation"
+    first = world.client().get(url, headers=h)
+    assert first.status_code == 200
+    assert first.json()["status"] == "queued"
+    assert first.json()["id"] == str(job_of(world, version["id"]).id)
+
+    apply_result(
+        world.db,
+        GenerationFailed(job_id=job_of(world, version["id"]).id, code="x", message="Failed."),
+    )
+    failed = world.client().get(url, headers=h).json()
+    assert (failed["status"], failed["error"]) == ("failed", "Failed.")
+    assert (
+        count(world, "generation_jobs", "project_version_id = :v", v=version["id"]) == 1
+    )  # a read
+
+    new = generate(world, pid, version["id"]).json()
+    assert world.client().get(url, headers=h).json()["id"] == new["id"]  # the newest job
+
+
+def test_a_version_that_never_had_a_job_has_no_generation(world: World) -> None:
+    pid, version = one_version(world)
+    with world.engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM generation_jobs WHERE project_version_id = :v"), {"v": version["id"]}
+        )
+    r = world.client().get(
+        f"/api/projects/{pid}/versions/{version['id']}/generation",
+        headers=world.a[Role.CONSULTANT].headers,
+    )
+    assert r.status_code == 404
+
+
 # --- 4.5 the result consumer ---
 
 
@@ -568,3 +604,57 @@ def test_no_router_uses_the_system_contexts() -> None:
     for path in pathlib.Path(generation_module.__file__).parent.joinpath("routers").glob("*.py"):
         source = path.read_text()
         assert ".system(" not in source and "system_tenant" not in source, path.name
+
+
+# --- metrics (task 9.1) ---
+
+
+def capture_metrics(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, float, dict[str, str]]]:
+    seen: list[tuple[str, float, dict[str, str]]] = []
+
+    def fake_emit(
+        name: str, value: float = 1, *, unit: str = "Count", dimensions: Any = None
+    ) -> None:
+        seen.append((name, value, dict(dimensions or {})))
+
+    monkeypatch.setattr("app.metrics.emit", fake_emit)
+    return seen
+
+
+def test_a_finished_job_counts_once_with_its_duration(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = capture_metrics(monkeypatch)
+    _, version = one_version(world)
+    job_id = job_of(world, version["id"]).id
+    apply_result(world.db, GenerationStarted(job_id=job_id))
+    assert seen == []  # starting is not finishing
+    result = succeeded_for(world, version, job_id)
+    apply_result(world.db, result)
+    apply_result(world.db, result)  # a redelivery adds nothing
+    assert [(n, d) for n, _, d in seen] == [
+        ("GenerationJobs", {"Outcome": "succeeded"}),
+        ("GenerationJobDuration", {"Outcome": "succeeded"}),
+    ]
+    assert seen[1][1] >= 0
+
+
+def test_a_failed_job_counts_as_failed(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = capture_metrics(monkeypatch)
+    _, version = one_version(world)
+    job_id = job_of(world, version["id"]).id
+    apply_result(world.db, GenerationFailed(job_id=job_id, code="render_failed", message="No."))
+    assert ("GenerationJobs", 1, {"Outcome": "failed"}) in seen
+
+
+def test_a_rolled_back_result_counts_nothing(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = capture_metrics(monkeypatch)
+    _, version = one_version(world)
+    job_id = job_of(world, version["id"]).id
+
+    def hook(repos: Any, v: Any) -> None:
+        raise RuntimeError("no")
+
+    with pytest.raises(RuntimeError):
+        apply_result(world.db, succeeded_for(world, version, job_id), on_succeeded=hook)
+    assert seen == []

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Bot, ChevronRight, LogOut, PanelRightOpen } from "lucide-react";
+import { Bot, ChevronRight, Clock, LogOut, PanelRightOpen } from "lucide-react";
 import { Link } from "react-router";
 
 import type { Me } from "@/api/me";
@@ -16,6 +16,10 @@ interface ProjectWorkspaceProps {
   project: Project;
   /** 1 to 8, the stage this page belongs to, or 0 for project-level pages such as version history. */
   stage: number;
+  /** The version being worked on. Stages that belong to a version link only when this is set. */
+  versionId?: string;
+  /** Stage numbers marked "Stale" because the parameters changed and are not applied yet. */
+  staleStages?: readonly number[];
   footer?: ReactNode;
   children: ReactNode;
 }
@@ -23,6 +27,15 @@ interface ProjectWorkspaceProps {
 function initials(name: string): string {
   const parts = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
   return (parts.length > 1 ? parts[0][0] + parts[1][0] : name.slice(0, 2)).toUpperCase();
+}
+
+/** Where each stage page lives. Stages not listed have no page yet. */
+function stagePath(n: number, projectId: string, versionId?: string): string | null {
+  if (n === 1) return `/projects/${projectId}/intake`;
+  if (!versionId) return null;
+  if (n === 2) return `/projects/${projectId}/versions/${versionId}/architecture`;
+  if (n === 4) return `/projects/${projectId}/versions/${versionId}/estimate`;
+  return null;
 }
 
 /**
@@ -38,6 +51,8 @@ export function ProjectWorkspace({
   onSignOut,
   project,
   stage,
+  versionId,
+  staleStages = [],
   footer,
   children,
 }: ProjectWorkspaceProps) {
@@ -108,23 +123,43 @@ export function ProjectWorkspace({
               {STAGES.map((s, i) => {
                 const n = i + 1;
                 const active = n === stage;
+                const to = stagePath(n, project.id, versionId);
+                const stale = staleStages.includes(n);
+                const className = cn(
+                  "flex items-center gap-2.5 rounded-md px-2 py-2 text-sm",
+                  active ? "bg-accent font-medium text-primary" : "text-muted-foreground",
+                  !to && !active && "opacity-70",
+                  to && !active && "hover:bg-secondary hover:text-navy",
+                );
+                const content = (
+                  <>
+                    <span className="flex size-5 items-center justify-center rounded-full bg-secondary font-mono text-[11px] text-muted-foreground">
+                      {n}
+                    </span>
+                    <span className="flex-1">{s.name}</span>
+                    {stale ? (
+                      <span className="flex items-center gap-1 text-[11px] font-medium text-warning">
+                        <Clock className="size-3" aria-hidden="true" />
+                        Stale
+                      </span>
+                    ) : null}
+                  </>
+                );
                 return (
                   <li key={s.name}>
-                    <span
-                      aria-current={active ? "step" : undefined}
-                      aria-disabled={active ? undefined : true}
-                      className={cn(
-                        "flex items-center gap-2.5 rounded-md px-2 py-2 text-sm",
-                        active
-                          ? "bg-accent font-medium text-primary"
-                          : "text-muted-foreground opacity-70",
-                      )}
-                    >
-                      <span className="flex size-5 items-center justify-center rounded-full bg-secondary font-mono text-[11px] text-muted-foreground">
-                        {n}
+                    {to ? (
+                      <Link to={to} aria-current={active ? "step" : undefined} className={className}>
+                        {content}
+                      </Link>
+                    ) : (
+                      <span
+                        aria-current={active ? "step" : undefined}
+                        aria-disabled={active ? undefined : true}
+                        className={className}
+                      >
+                        {content}
                       </span>
-                      {s.name}
-                    </span>
+                    )}
                   </li>
                 );
               })}

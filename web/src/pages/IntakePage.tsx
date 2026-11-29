@@ -210,10 +210,11 @@ function IntakeForm({ me, onSignOut, project, draft }: FormProps) {
       if (!(await saver.flush())) throw new Error("save-failed");
       return createVersion(api, project.id);
     },
-    onSuccess: async () => {
+    onSuccess: async (version) => {
       await queryClient.invalidateQueries({ queryKey: ["projects"] });
       await queryClient.invalidateQueries({ queryKey: ["versions", project.id] });
-      void navigate(`/projects/${project.id}/versions`);
+      // On to stage 2, which shows the new version's generation progress.
+      void navigate(`/projects/${project.id}/versions/${version.id}/architecture`);
     },
     onError: (err) => {
       if (!(err instanceof Error) || err.message === "invalid") return;

@@ -18,8 +18,12 @@ interface ProjectGateProps {
   children: (project: Project, projectId: string) => ReactNode;
 }
 
-/** Loads the project named in the URL, then shows `children` inside the project workspace. */
-export function ProjectGate({ me, onSignOut, stage, children }: ProjectGateProps) {
+/** Loads the project named in the URL and shows `children(project, projectId)` once it is there. */
+export function ProjectLoader({
+  children,
+}: {
+  children: (project: Project, projectId: string) => ReactNode;
+}) {
   const { projectId = "" } = useParams();
   const { api } = useAuth();
   const project = useQuery({
@@ -48,9 +52,18 @@ export function ProjectGate({ me, onSignOut, stage, children }: ProjectGateProps
       </StatusCard>
     );
   }
+  return <>{children(project.data, projectId)}</>;
+}
+
+/** `ProjectLoader`, then the children inside the project workspace layout. */
+export function ProjectGate({ me, onSignOut, stage, children }: ProjectGateProps) {
   return (
-    <ProjectWorkspace me={me} onSignOut={onSignOut} project={project.data} stage={stage}>
-      {children(project.data, projectId)}
-    </ProjectWorkspace>
+    <ProjectLoader>
+      {(project, projectId) => (
+        <ProjectWorkspace me={me} onSignOut={onSignOut} project={project} stage={stage}>
+          {children(project, projectId)}
+        </ProjectWorkspace>
+      )}
+    </ProjectLoader>
   );
 }

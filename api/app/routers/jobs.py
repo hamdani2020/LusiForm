@@ -12,7 +12,7 @@ from app.context import RequestContext
 from app.data.database import Database, TenantRepositories
 from app.deps import get_database, get_request_context
 from app.enums import Role
-from app.errors import NotAuthorized
+from app.errors import NotAuthorized, NotFound
 from app.generation import enqueue_generation
 from app.idempotency import run_idempotent
 from app.routers.projects import IdempotencyKeyHeader
@@ -70,6 +70,26 @@ def request_generation(
         return job_out(job)
 
     return run_idempotent(request, ctx, db, idempotency_key, None, status_code=202, execute=work)
+
+
+@router.get("/projects/{project_id}/versions/{version_id}/generation")
+def get_generation(
+    project_id: uuid.UUID,
+    version_id: uuid.UUID,
+    ctx: Annotated[RequestContext, Depends(get_request_context)],
+    db: Annotated[Database, Depends(get_database)],
+) -> JobOut:
+    """The version's most recent generation job (any status). 404 if it never had one.
+
+    Read-only, so a page can show progress or a failure without starting a new job.
+    """
+    with db.tenant(ctx) as repos:
+        repos.projects.get(project_id)
+        version = repos.project_versions.get_for_project(project_id, version_id)
+        job = repos.generation_jobs.latest_for_version(version.id)
+        if job is None:
+            raise NotFound
+        return job_out(job)
 
 
 @router.get("/jobs/{job_id}")

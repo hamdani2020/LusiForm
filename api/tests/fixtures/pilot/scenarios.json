@@ -1,0 +1,60 @@
+{
+  "schema": "lusiform.estimate-accuracy/1",
+  "notes": [
+    "Four pilot scenarios for the estimate accuracy check (PRD success metric: within 15 percent of the consultant's manual estimate on at least 3 of 4).",
+    "'graph' is a file made by `python -m app.build_graph_cli` (worker) for the scenario's parameters. The graphs below are placeholders built from the template fixtures until the pilot partners supply real workloads.",
+    "'baseline_monthly_usd' is the consultant's own estimate for the same workload. It is null until a baseline exists, and a scenario without one is reported as pending, never as passing."
+  ],
+  "tolerance_percent": 15,
+  "required_passing": 3,
+  "scenarios": [
+    {
+      "name": "small-saas-one-zone",
+      "graph": "../../../../worker/tests/golden/az1.graph.json",
+      "assumptions": {
+        "requests_per_month": 2000000,
+        "database_storage_gb": 20,
+        "data_transfer_out_gb": 40,
+        "runtime_hours_per_month": 730,
+        "avg_log_bytes_per_request": 1024
+      },
+      "baseline_monthly_usd": null
+    },
+    {
+      "name": "growing-saas-two-zones",
+      "graph": "../../../../worker/tests/golden/az2.graph.json",
+      "assumptions": {
+        "requests_per_month": 30000000,
+        "database_storage_gb": 100,
+        "data_transfer_out_gb": 300,
+        "runtime_hours_per_month": 730,
+        "avg_log_bytes_per_request": 1024
+      },
+      "baseline_monthly_usd": null
+    },
+    {
+      "name": "internal-tool-minimum",
+      "graph": "../../../../worker/tests/golden/minimum.graph.json",
+      "assumptions": {
+        "requests_per_month": 200000,
+        "database_storage_gb": 20,
+        "data_transfer_out_gb": 5,
+        "runtime_hours_per_month": 730,
+        "avg_log_bytes_per_request": 512
+      },
+      "baseline_monthly_usd": null
+    },
+    {
+      "name": "busy-portal-maximum",
+      "graph": "../../../../worker/tests/golden/maximum.graph.json",
+      "assumptions": {
+        "requests_per_month": 300000000,
+        "database_storage_gb": 800,
+        "data_transfer_out_gb": 2000,
+        "runtime_hours_per_month": 730,
+        "avg_log_bytes_per_request": 2048
+      },
+      "baseline_monthly_usd": null
+    }
+  ]
+}

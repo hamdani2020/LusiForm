@@ -1,0 +1,124 @@
+{
+  "schema": "lusiform.pricing-map/1",
+  "notes": [
+    "One entry per pricing hint in the template inventory. 'filters' are AWS Pricing API TERM_MATCH filters; {placeholders} are filled from the region, the graph node and the plan.",
+    "Prices are on-demand, USD. 'tier' says which price to take when a product has tiered dimensions: 'only' requires exactly one price, 'lowest_paid' takes the lowest non-zero tier (the first paid tier of data transfer).",
+    "UNVERIFIED against the live Pricing API: run `python -m tools.verify_pricing_map` with AWS credentials before the pilot, and correct any entry that is not found or ambiguous. The map is data only, so a fix needs no code change."
+  ],
+  "regions": {
+    "us-east-1": { "location": "US East (N. Virginia)", "usage_prefix": "USE1" },
+    "us-west-2": { "location": "US West (Oregon)", "usage_prefix": "USW2" },
+    "eu-west-1": { "location": "EU (Ireland)", "usage_prefix": "EUW1" }
+  },
+  "hints": {
+    "fargate_vcpu_hours": {
+      "service": "AWS Fargate",
+      "service_code": "AmazonECS",
+      "billing_unit": "vCPU-hour",
+      "tier": "only",
+      "filters": [
+        ["location", "{location}"],
+        ["usagetype", "{prefix}-Fargate-vCPU-Hours:perCPU"]
+      ]
+    },
+    "fargate_memory_gb_hours": {
+      "service": "AWS Fargate",
+      "service_code": "AmazonECS",
+      "billing_unit": "GB-hour",
+      "tier": "only",
+      "filters": [
+        ["location", "{location}"],
+        ["usagetype", "{prefix}-Fargate-GB-Hours"]
+      ]
+    },
+    "public_ipv4_hours": {
+      "service": "Amazon VPC",
+      "service_code": "AmazonVPC",
+      "billing_unit": "IPv4 address-hour",
+      "tier": "only",
+      "filters": [
+        ["location", "{location}"],
+        ["usagetype", "{prefix}-PublicIPv4:InUseAddress"]
+      ]
+    },
+    "alb_hours": {
+      "service": "Elastic Load Balancing",
+      "service_code": "AWSELB",
+      "billing_unit": "ALB-hour",
+      "tier": "only",
+      "filters": [
+        ["location", "{location}"],
+        ["productFamily", "Load Balancer-Application"],
+        ["usagetype", "{prefix}-LoadBalancerUsage"]
+      ]
+    },
+    "alb_lcu_hours": {
+      "service": "Elastic Load Balancing",
+      "service_code": "AWSELB",
+      "billing_unit": "LCU-hour",
+      "tier": "only",
+      "filters": [
+        ["location", "{location}"],
+        ["productFamily", "Load Balancer-Application"],
+        ["usagetype", "{prefix}-LCUUsage"]
+      ]
+    },
+    "rds_instance_hours": {
+      "service": "Amazon RDS for PostgreSQL",
+      "service_code": "AmazonRDS",
+      "billing_unit": "instance-hour",
+      "tier": "only",
+      "filters": [
+        ["location", "{location}"],
+        ["productFamily", "Database Instance"],
+        ["databaseEngine", "PostgreSQL"],
+        ["instanceType", "{instance_class}"],
+        ["deploymentOption", "{deployment_option}"],
+        ["licenseModel", "No license required"]
+      ]
+    },
+    "rds_storage_gb_month": {
+      "service": "Amazon RDS for PostgreSQL",
+      "service_code": "AmazonRDS",
+      "billing_unit": "GB-month",
+      "tier": "only",
+      "filters": [
+        ["location", "{location}"],
+        ["productFamily", "Database Storage"],
+        ["databaseEngine", "PostgreSQL"],
+        ["volumeType", "General Purpose-GP3"],
+        ["deploymentOption", "{deployment_option}"]
+      ]
+    },
+    "cloudwatch_logs_ingested_gb": {
+      "service": "Amazon CloudWatch Logs",
+      "service_code": "AmazonCloudWatch",
+      "billing_unit": "GB ingested",
+      "tier": "lowest_paid",
+      "filters": [
+        ["location", "{location}"],
+        ["usagetype", "{prefix}-DataProcessing-Bytes"]
+      ]
+    },
+    "kms_key_months": {
+      "service": "AWS Key Management Service",
+      "service_code": "awskms",
+      "billing_unit": "key-month",
+      "tier": "only",
+      "filters": [
+        ["location", "{location}"],
+        ["usagetype", "{prefix}-KMS-Keys"]
+      ]
+    },
+    "data_transfer_out_gb": {
+      "service": "AWS Data Transfer",
+      "service_code": "AWSDataTransfer",
+      "billing_unit": "GB out to the internet",
+      "tier": "lowest_paid",
+      "filters": [
+        ["fromLocation", "{location}"],
+        ["transferType", "AWS Outbound"]
+      ]
+    }
+  }
+}

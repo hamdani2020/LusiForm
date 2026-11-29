@@ -295,12 +295,14 @@ describe("AZ suggestion", () => {
 });
 
 describe("create version", () => {
-  it("creates the version from the saved draft and moves on to the version page", async () => {
+  it("creates the version from the saved draft and moves on to the Architecture stage", async () => {
     const { calls, saved } = await openIntake({ draft: draft(COMPLETE) });
     expect(createButton()).toBeEnabled();
     await userEvent.click(createButton());
 
-    await waitFor(() => expect(window.location.pathname).toBe(`/projects/${PID}/versions`));
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/projects/${PID}/versions/v-1/architecture`),
+    );
     const post = calls.find(
       (c) => c.init?.method === "POST" && c.url.endsWith(`/api/projects/${PID}/versions`),
     );

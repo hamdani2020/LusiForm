@@ -10,6 +10,8 @@ import { useAuth } from "@/auth/context";
 import { AppShell } from "@/components/AppShell";
 import { StatusCard } from "@/components/StatusCard";
 import { Button } from "@/components/ui/button";
+import { ArchitecturePage } from "@/pages/ArchitecturePage";
+import { EstimatePage } from "@/pages/EstimatePage";
 import { IntakePage } from "@/pages/IntakePage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { VersionHistoryPage } from "@/pages/VersionHistoryPage";
@@ -64,6 +66,14 @@ function SignedIn() {
             <Route
               path="/projects/:projectId/versions/:versionId"
               element={<VersionPage me={state.me} onSignOut={signOut} />}
+            />
+            <Route
+              path="/projects/:projectId/versions/:versionId/architecture"
+              element={<ArchitecturePage me={state.me} onSignOut={signOut} />}
+            />
+            <Route
+              path="/projects/:projectId/versions/:versionId/estimate"
+              element={<EstimatePage me={state.me} onSignOut={signOut} />}
             />
             {/* Unknown paths, including the sign-in callback URL, go to the project list. */}
             <Route path="*" element={<Navigate to="/" replace />} />

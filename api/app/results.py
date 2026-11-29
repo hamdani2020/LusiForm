@@ -23,7 +23,8 @@ the queue's redrive policy moves them to the dead-letter queue for inspection.
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -38,6 +39,7 @@ from lusiform_common.messages import (
 )
 from pydantic import ValidationError
 
+from app import metrics
 from app.audit import record
 from app.data.database import Database, TenantRepositories
 from app.data.generation import GraphConflict
@@ -62,12 +64,15 @@ class QueueReceiver(Protocol):
     def delete_message(self, **kwargs: Any) -> Any: ...
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Context:
     repos: TenantRepositories
     partner_id: uuid.UUID  # from the database, never from the message
     job_id: uuid.UUID
     version: Any  # repository ProjectVersion row
+    created_at: datetime  # when the job was requested
+    # Set when this result finished the job; metrics are emitted only after the commit.
+    finished_as: str | None = field(default=None)
 
 
 def apply_result(
@@ -84,12 +89,23 @@ def apply_result(
     with db.system_tenant(owner.partner_id) as repos:
         job = repos.generation_jobs.get(result.job_id)
         version = repos.project_versions.get(job.project_version_id)
-        ctx = _Context(repos, owner.partner_id, job.id, version)
+        ctx = _Context(repos, owner.partner_id, job.id, version, job.created_at)
         if isinstance(result, GenerationStarted):
-            return _started(ctx)
-        if isinstance(result, GenerationSucceeded):
-            return _succeeded(ctx, result, on_succeeded)
-        return _failed(ctx, result.message, code=result.code)
+            applied = _started(ctx)
+        elif isinstance(result, GenerationSucceeded):
+            applied = _succeeded(ctx, result, on_succeeded)
+        else:
+            applied = _failed(ctx, result.message, code=result.code)
+
+    if ctx.finished_as is not None:  # committed: count it once
+        metrics.emit("GenerationJobs", dimensions={"Outcome": ctx.finished_as})
+        metrics.emit(
+            "GenerationJobDuration",
+            (datetime.now(UTC) - ctx.created_at).total_seconds() * 1000,
+            unit="Milliseconds",
+            dimensions={"Outcome": ctx.finished_as},
+        )
+    return applied
 
 
 def _audit(ctx: _Context, action: str, **after: Any) -> None:
@@ -113,6 +129,7 @@ def _failed(ctx: _Context, message: str, *, code: str) -> Applied:
     if not ctx.repos.generation_jobs.mark_failed(ctx.job_id, message):
         return Applied.DUPLICATE
     _audit(ctx, "generation.failed", code=code)
+    ctx.finished_as = "failed"
     return Applied.APPLIED
 
 
@@ -152,6 +169,7 @@ def _succeeded(
     )
     _audit(ctx, "generation.succeeded", files=result.file_count)
     on_succeeded(repos, version)
+    ctx.finished_as = "succeeded"
     return Applied.APPLIED
 
 
