@@ -35,3 +35,21 @@ variable "validation_visibility_timeout_seconds" {
   type        = number
   default     = 300
 }
+
+variable "plan_visibility_timeout_seconds" {
+  description = "How long a received plan job stays hidden. Longer than the plan worker's Terraform timeout."
+  type        = number
+  default     = 3300
+}
+
+variable "plan_max_receive_count" {
+  description = "Receives before a plan job moves to its dead-letter queue."
+  type        = number
+  default     = 3
+}
+
+variable "apply_visibility_timeout_seconds" {
+  description = "How long a received apply job stays hidden. Longer than the apply worker's Terraform timeout."
+  type        = number
+  default     = 3600
+}

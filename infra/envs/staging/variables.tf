@@ -31,3 +31,7 @@ variable "worker_image_tag" {
 variable "validator_image_tag" {
   type = string
 }
+
+variable "sandbox_worker_image_tag" {
+  type = string
+}

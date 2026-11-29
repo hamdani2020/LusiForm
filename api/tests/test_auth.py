@@ -77,6 +77,7 @@ def make_token(
         "client_id": CLIENT_ID,
         "token_use": "access",
         "iat": now,
+        "auth_time": now,
         "exp": now + 300,
     }
     claims.update(overrides)

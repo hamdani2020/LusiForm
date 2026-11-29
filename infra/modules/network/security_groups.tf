@@ -100,3 +100,24 @@ resource "aws_vpc_security_group_ingress_rule" "db_from_api" {
   from_port                    = var.db_port
   to_port                      = var.db_port
 }
+
+# The plan and apply workers reach the partner's sandbox account, the state bucket, Secrets
+# Manager, STS and SQS, all over HTTPS. Nothing else leaves: no other port, no ingress, no path to
+# the database. A security group cannot allow-list domains, so 443 to any address stays open;
+# narrowing it to the AWS endpoints needs VPC endpoints plus a firewall that filters by domain
+# (AWS Network Firewall), which is not part of this template. The provider is baked into the image,
+# so `terraform init` downloads nothing.
+resource "aws_security_group" "sandbox_worker" {
+  name        = "${var.name_prefix}-sandbox-worker"
+  description = "Plan and apply workers: no ingress, HTTPS egress only, no database access"
+  vpc_id      = aws_vpc.this.id
+}
+
+resource "aws_vpc_security_group_egress_rule" "sandbox_worker_https" {
+  security_group_id = aws_security_group.sandbox_worker.id
+  description       = "HTTPS to AWS service endpoints (STS, S3, SQS, Secrets Manager, the sandbox account)"
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 443
+  to_port           = 443
+}

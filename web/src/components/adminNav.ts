@@ -2,6 +2,8 @@ import type { Role } from "@/api/me";
 
 export interface NavItem {
   label: string;
+  /** Where the page lives. Entries without one are shown as unavailable. */
+  to?: string;
 }
 
 /**
@@ -11,7 +13,7 @@ export interface NavItem {
 const ADMIN_NAV: Record<"partner_admin" | "platform_operator", NavItem[]> = {
   partner_admin: [
     { label: "Users & Roles" },
-    { label: "Sandbox Accounts" },
+    { label: "Sandbox Accounts", to: "/admin/sandbox" },
     { label: "Default Assumptions" },
   ],
   platform_operator: [

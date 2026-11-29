@@ -12,6 +12,8 @@ export class ApiError extends Error {
     message: string,
     /** Field messages when the API rejected the input (422), otherwise empty. */
     readonly fields: FieldMessage[] = [],
+    /** A machine-readable code when the API sent `{code, message}` (for example STATE_CHANGED). */
+    readonly code: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -28,6 +30,9 @@ export interface Api {
 }
 
 type Method = "GET" | "POST" | "PUT";
+
+/** The API wants a sign-in within the last few minutes (setup details). */
+export const REAUTH_REQUIRED = "REAUTH_REQUIRED";
 
 function isFieldMessage(value: unknown): value is FieldMessage {
   return (
@@ -50,6 +55,12 @@ async function errorFrom(response: Response): Promise<ApiError> {
     const fields = detail.filter(isFieldMessage);
     if (fields.length > 0) {
       return new ApiError(response.status, fields.map((f) => f.msg).join("; "), fields);
+    }
+  }
+  if (typeof detail === "object" && detail !== null && !Array.isArray(detail)) {
+    const { code, message } = detail as { code?: unknown; message?: unknown };
+    if (typeof code === "string" && typeof message === "string") {
+      return new ApiError(response.status, message, [], code);
     }
   }
   const message =
@@ -93,6 +104,12 @@ export function createApi(
     // One key per call, reused if the call is retried after a token refresh.
     const key = method === "GET" ? null : newKey();
     let response = await send(method, path, body, key);
+    if (response.status === 401) {
+      // A fresh sign-in is needed for this one action. The session itself is fine, so do not
+      // refresh or clear it: the caller sends the user through sign-in with a prompt.
+      const asked = await errorFrom(response.clone());
+      if (asked.code === REAUTH_REQUIRED) throw asked;
+    }
     if (response.status === 401 && (await auth.refresh())) {
       response = await send(method, path, body, key);
     }

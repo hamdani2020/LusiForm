@@ -82,6 +82,19 @@ export function AuthProvider({
       });
   }, [client, redirect]);
 
+  const reauthenticate = useCallback(() => {
+    if (!client) return;
+    setStatus("redirecting");
+    client.clear();
+    client
+      .createAuthorizeUrl("login")
+      .then(redirect)
+      .catch(() => {
+        setMessage("Could not start sign-in. Please try again.");
+        setStatus("error");
+      });
+  }, [client, redirect]);
+
   useEffect(() => {
     if (!client || status !== "callback") return;
     let cancelled = false;
@@ -109,12 +122,13 @@ export function AuthProvider({
     return {
       api: createApi(client, fetchImpl),
       signIn,
+      reauthenticate,
       signOut: () => {
         client.clear();
         redirect(client.logoutUrl());
       },
     };
-  }, [client, fetchImpl, redirect, signIn]);
+  }, [client, fetchImpl, redirect, signIn, reauthenticate]);
 
   if (!client) {
     if (designPreview && previewOpen && SignInPreview) {

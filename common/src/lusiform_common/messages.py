@@ -25,6 +25,9 @@ from lusiform_common.validation import ToolResult
 JOBS_QUEUE = "jobs"
 # The validator runs in its own task with no internet, so it has its own queue.
 VALIDATION_QUEUE = "validation"
+# Sandbox plans and applies run in separate tasks with separate roles, so each has its own queue.
+PLAN_QUEUE = "plan"
+APPLY_QUEUE = "apply"
 
 _SHA256 = r"^[0-9a-f]{64}$"
 _SEMVER = r"^\d+\.\d+\.\d+$"
@@ -224,6 +227,138 @@ class DiagramFailed(_Message):
     message: Annotated[str, Field(min_length=1, max_length=300)]
 
 
+_ACCOUNT = r"^\d{12}$"
+_ROLE_ARN = r"^arn:aws:iam::\d{12}:role/[A-Za-z0-9+=,.@_-]{1,64}$"
+Variables = dict[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,49}$")], str | int | bool]
+
+
+class VerifyJob(_Message):
+    """Check that the worker can assume one of the partner's two sandbox roles.
+
+    `job_id` is the sandbox account's own id. The external id is not in the message: the worker
+    reads it from Secrets Manager.
+    """
+
+    type: Literal["verify"] = "verify"
+    job_id: uuid.UUID
+    partner_id: uuid.UUID
+    role: Literal["plan", "apply"]
+    account_id: Annotated[str, Field(pattern=_ACCOUNT)]
+    role_arn: Annotated[str, Field(pattern=_ROLE_ARN)]
+    region: Annotated[str, Field(pattern=_REGION)]
+
+
+class VerifyFinished(_Message):
+    type: Literal["verify.finished"] = "verify.finished"
+    job_id: uuid.UUID
+    role: Literal["plan", "apply"]
+    ok: bool
+    # A reason safe to show: never the external id, never a credential.
+    reason: Annotated[str, Field(max_length=200)] | None = None
+
+
+class PlanJob(_Message):
+    """`terraform plan` (or `plan -destroy`) of one version against the partner's sandbox."""
+
+    type: Literal["plan"] = "plan"
+    job_id: uuid.UUID  # the deployment plan's id
+    partner_id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: Annotated[int, Field(ge=1)]
+    action: Literal["apply", "destroy"]
+    template: Annotated[str, Field(pattern=_TEMPLATE)]
+    template_version: Annotated[str, Field(pattern=_SEMVER)]
+    region: Annotated[str, Field(pattern=_REGION)]
+    account_id: Annotated[str, Field(pattern=_ACCOUNT)]
+    role_arn: Annotated[str, Field(pattern=_ROLE_ARN)]  # the read-only plan role
+    manifest_sha256: Annotated[str, Field(pattern=_SHA256)]
+    variables: Variables = Field(max_length=20)
+
+
+class PlanStarted(_Message):
+    type: Literal["plan.started"] = "plan.started"
+    job_id: uuid.UUID
+
+
+class PlanCounts(_Message):
+    add: Annotated[int, Field(ge=0)]
+    change: Annotated[int, Field(ge=0)]
+    destroy: Annotated[int, Field(ge=0)]
+
+
+class PlanReady(_Message):
+    type: Literal["plan.ready"] = "plan.ready"
+    job_id: uuid.UUID
+    plan_hash: Annotated[str, Field(pattern=_SHA256)]
+    state_serial: Annotated[int, Field(ge=0)]
+    counts: PlanCounts
+    terraform_version: Annotated[str, Field(pattern=_SEMVER)]
+    plan_file: StoredObject  # the saved `tfplan`
+    plan_text: StoredObject  # `plan.txt`, scrubbed
+    plan_json: StoredObject  # `plan.json`, scrubbed
+
+
+class PlanFailed(_Message):
+    type: Literal["plan.failed"] = "plan.failed"
+    job_id: uuid.UUID
+    code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]{0,49}$")]
+    message: Annotated[str, Field(min_length=1, max_length=300)]
+
+
+class ApplyJob(_Message):
+    """Run one approved, saved plan. Every field the worker re-checks is here."""
+
+    type: Literal["apply"] = "apply"
+    job_id: uuid.UUID  # the deployment's id
+    plan_id: uuid.UUID
+    partner_id: uuid.UUID
+    project_id: uuid.UUID
+    version_id: uuid.UUID
+    version_number: Annotated[int, Field(ge=1)]
+    action: Literal["apply", "destroy"]
+    template: Annotated[str, Field(pattern=_TEMPLATE)]
+    template_version: Annotated[str, Field(pattern=_SEMVER)]
+    region: Annotated[str, Field(pattern=_REGION)]
+    account_id: Annotated[str, Field(pattern=_ACCOUNT)]
+    role_arn: Annotated[str, Field(pattern=_ROLE_ARN)]  # the apply role
+    manifest_sha256: Annotated[str, Field(pattern=_SHA256)]
+    variables: Variables = Field(max_length=20)
+    # The hash the approval names, and the state serial the plan was made against.
+    approved_plan_hash: Annotated[str, Field(pattern=_SHA256)]
+    state_serial: Annotated[int, Field(ge=0)]
+    plan_file: StoredObject
+
+
+class ApplyStarted(_Message):
+    type: Literal["apply.started"] = "apply.started"
+    job_id: uuid.UUID
+
+
+class ApplyCounts(_Message):
+    added: Annotated[int, Field(ge=0)]
+    changed: Annotated[int, Field(ge=0)]
+    destroyed: Annotated[int, Field(ge=0)]
+
+
+class ApplySucceeded(_Message):
+    type: Literal["apply.succeeded"] = "apply.succeeded"
+    job_id: uuid.UUID
+    counts: ApplyCounts
+    # Non-secret outputs only: the worker drops every output Terraform marks sensitive.
+    outputs: dict[str, Any]
+    serial_after: Annotated[int, Field(ge=0)] | None = None
+    log: StoredObject | None = None
+
+
+class ApplyFailed(_Message):
+    type: Literal["apply.failed"] = "apply.failed"
+    job_id: uuid.UUID
+    code: Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_]{0,49}$")]
+    message: Annotated[str, Field(min_length=1, max_length=300)]
+    log: StoredObject | None = None
+
+
 Result = (
     GenerationStarted
     | GenerationSucceeded
@@ -237,6 +372,13 @@ Result = (
     | DiagramStarted
     | DiagramSucceeded
     | DiagramFailed
+    | VerifyFinished
+    | PlanStarted
+    | PlanReady
+    | PlanFailed
+    | ApplyStarted
+    | ApplySucceeded
+    | ApplyFailed
 )
 GenerationResult = Annotated[Result, Field(discriminator="type")]
 _RESULTS: TypeAdapter[GenerationResult] = TypeAdapter(GenerationResult)

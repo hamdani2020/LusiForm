@@ -77,6 +77,7 @@ async def get_request_context(
         partner_id=identity.partner_id,
         roles=identity.roles,
         request_id=request_id,
+        auth_time=claims.auth_time,
     )
 
 

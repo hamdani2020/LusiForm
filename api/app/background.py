@@ -68,6 +68,13 @@ class BackgroundRunner:
                             self._settings.validation_queue_url,
                             self._settings.validation_queue_name,
                         )
+                    from lusiform_common.messages import APPLY_QUEUE, PLAN_QUEUE
+
+                    st = self._settings
+                    if st.plan_queue_url or st.plan_queue_name:
+                        queues[PLAN_QUEUE] = _resolve(sqs, st.plan_queue_url, st.plan_queue_name)
+                    if st.apply_queue_url or st.apply_queue_name:
+                        queues[APPLY_QUEUE] = _resolve(sqs, st.apply_queue_url, st.apply_queue_name)
                     publisher = OutboxPublisher(self._db, sqs, queues)
                 published = publisher.publish_once()
                 if published:

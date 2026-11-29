@@ -11,3 +11,9 @@ variable "noncurrent_version_days" {
   type        = number
   default     = 90
 }
+
+variable "purpose" {
+  description = "Part of the bucket name: artifacts, or state for Terraform state."
+  type        = string
+  default     = "artifacts"
+}

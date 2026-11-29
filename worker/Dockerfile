@@ -67,6 +67,16 @@ RUN useradd --system --uid 10001 lusiform
 USER lusiform
 CMD ["python", "-m", "app.main"]
 
+# The sandbox workers (plan and apply): the same tools and provider mirror, so `terraform init`
+# downloads nothing. The task sets WORKER_ROLE=plan or WORKER_ROLE=apply, each with its own queue
+# and IAM role. No template files are needed: the project comes from the artifact bucket.
+FROM validator-base AS sandbox
+COPY worker/ .
+RUN useradd --system --uid 10001 lusiform
+USER lusiform
+ENV WORKER_ROLE=plan
+CMD ["python", "-m", "app.main"]
+
 FROM base AS prod
 ENV WORKER_ROLE=generation
 COPY worker/ .

@@ -37,6 +37,9 @@ modules/
     iam.tf               worker execution and task roles
   validator-service/ the Terraform validator: own image target, queue and task role, runs in
                     subnets with no internet route (endpoints only, see network/validator.tf)
+  sandbox-worker/   the plan and apply workers (one module, `role = plan` or `apply`): own queue,
+                    task role and logs; trusted by the partner's matching sandbox role. The state
+                    bucket is the `artifact-bucket` module with `purpose = "state"`.
 envs/{staging,prod}/
   main.tf           wires the modules; identical in both environments
   settings.tf       the only per-environment values (sizes, network, protection)
@@ -54,7 +57,13 @@ Two choices worth knowing when debugging:
   `modules/api-service/iam.tf`.
 
 Dependency order: `kms` → `network` → `rds`, `cognito`, `artifact_bucket`, `job_queue`,
-`ecr` → `alb`, `ecs_cluster` → `api_service`, `worker_service`, `validator_service`.
+`state_bucket`, `ecr` → `alb`, `ecs_cluster` → `plan_worker`, `apply_worker` → `api_service`,
+`worker_service`, `validator_service`. The API needs the two worker roles (they are the principals in
+the partner's trust policies), so the sandbox workers come first.
+
+Known gap: the sandbox workers' security group allows HTTPS to any address (a security group cannot
+filter by domain). Limiting egress to the AWS endpoints needs VPC endpoints and a domain-filtering
+firewall; it is not part of this template.
 
 To work on one service, target its module, for example
 `terraform plan -target=module.rds` or `terraform state list module.job_queue`. A change

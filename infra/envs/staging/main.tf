@@ -76,6 +76,18 @@ module "artifact_bucket" {
   kms_key_arn = module.kms.key_arn
 }
 
+# Terraform state of the sandbox deployments: one object per project version, written by the apply
+# worker only. A separate bucket from the artifacts, kept long because it is the record of what
+# exists in a partner's account.
+module "state_bucket" {
+  source = "../../modules/artifact-bucket"
+
+  name_prefix             = local.name_prefix
+  kms_key_arn             = module.kms.key_arn
+  purpose                 = "state"
+  noncurrent_version_days = 365
+}
+
 module "job_queue" {
   source = "../../modules/job-queue"
 
@@ -87,7 +99,7 @@ module "ecr" {
   source = "../../modules/ecr"
 
   name_prefix  = local.name_prefix
-  repositories = ["api", "worker", "validator"]
+  repositories = ["api", "worker", "validator", "sandbox-worker"]
   kms_key_arn  = module.kms.key_arn
 }
 
@@ -156,6 +168,22 @@ module "api_service" {
     name = module.artifact_bucket.bucket
     arn  = module.artifact_bucket.arn
   }
+  sandbox = {
+    plan_queue = {
+      url = module.job_queue.plan_url
+      arn = module.job_queue.plan_arn
+    }
+    apply_queue = {
+      url = module.job_queue.apply_url
+      arn = module.job_queue.apply_arn
+    }
+    state_bucket = {
+      name = module.state_bucket.bucket
+      arn  = module.state_bucket.arn
+    }
+    plan_worker_role_arn  = module.plan_worker.task_role_arn
+    apply_worker_role_arn = module.apply_worker.task_role_arn
+  }
 }
 
 module "worker_service" {
@@ -214,5 +242,76 @@ module "validator_service" {
   artifact_bucket = {
     name = module.artifact_bucket.bucket
     arn  = module.artifact_bucket.arn
+  }
+}
+
+# The sandbox workers. Two tasks with two queues and two task roles: the plan worker may assume only
+# lusiform-plan-* sessions and can write no state; the apply worker may assume only lusiform-apply-*
+# sessions. Each is trusted by the partner's matching role, and by nothing else.
+module "plan_worker" {
+  source = "../../modules/sandbox-worker"
+
+  role               = "plan"
+  name_prefix        = local.name_prefix
+  environment        = local.environment
+  cluster_id         = module.ecs_cluster.id
+  image              = "${module.ecr.repository_urls["sandbox-worker"]}:${var.sandbox_worker_image_tag}"
+  ecr_repository_arn = module.ecr.repository_arns["sandbox-worker"]
+  desired_count      = local.sandbox_worker_desired_count
+  subnet_ids         = module.network.task_subnet_ids
+  assign_public_ip   = module.network.assign_public_ip
+  security_group_id  = module.network.security_group_ids.sandbox_worker
+  kms_key_arn        = module.kms.key_arn
+  log_retention_days = local.log_retention_days
+
+  job_queue = {
+    url = module.job_queue.plan_url
+    arn = module.job_queue.plan_arn
+  }
+  result_queue = {
+    url = module.job_queue.results_url
+    arn = module.job_queue.results_arn
+  }
+  artifact_bucket = {
+    name = module.artifact_bucket.bucket
+    arn  = module.artifact_bucket.arn
+  }
+  state_bucket = {
+    name = module.state_bucket.bucket
+    arn  = module.state_bucket.arn
+  }
+}
+
+module "apply_worker" {
+  source = "../../modules/sandbox-worker"
+
+  role               = "apply"
+  name_prefix        = local.name_prefix
+  environment        = local.environment
+  cluster_id         = module.ecs_cluster.id
+  image              = "${module.ecr.repository_urls["sandbox-worker"]}:${var.sandbox_worker_image_tag}"
+  ecr_repository_arn = module.ecr.repository_arns["sandbox-worker"]
+  desired_count      = local.sandbox_worker_desired_count
+  subnet_ids         = module.network.task_subnet_ids
+  assign_public_ip   = module.network.assign_public_ip
+  security_group_id  = module.network.security_group_ids.sandbox_worker
+  kms_key_arn        = module.kms.key_arn
+  log_retention_days = local.log_retention_days
+
+  job_queue = {
+    url = module.job_queue.apply_url
+    arn = module.job_queue.apply_arn
+  }
+  result_queue = {
+    url = module.job_queue.results_url
+    arn = module.job_queue.results_arn
+  }
+  artifact_bucket = {
+    name = module.artifact_bucket.bucket
+    arn  = module.artifact_bucket.arn
+  }
+  state_bucket = {
+    name = module.state_bucket.bucket
+    arn  = module.state_bucket.arn
   }
 }

@@ -17,7 +17,7 @@ from app.data.models.base import (
     updated_at_col,
     uuid_pk,
 )
-from app.enums import PartnerStatus, Role, UserStatus
+from app.enums import ApprovalPolicy, PartnerStatus, Role, UserStatus
 
 
 class Partner(Base):
@@ -105,3 +105,23 @@ class IntakeDraft(Base):
 
 
 __all__ = ["IntakeDraft", "Partner", "Project", "User", "UserRole"]
+
+
+class PartnerSetting(Base):
+    """One row per partner, created on first change. A partner with no row has the defaults."""
+
+    __tablename__ = "partner_settings"
+    __table_args__ = (
+        in_check("approval_policy", ApprovalPolicy, "approval_policy"),
+        tenant_fk("users", "updated_by"),
+    )
+
+    partner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("partners.id"), primary_key=True)
+    approval_policy: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        default=ApprovalPolicy.ANY_CONSULTANT.value,
+        server_default="any_consultant",
+    )
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    updated_at: Mapped[datetime] = updated_at_col()

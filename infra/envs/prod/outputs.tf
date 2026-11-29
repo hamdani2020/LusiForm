@@ -61,3 +61,18 @@ output "one_off_tasks" {
     assign_public_ip = module.network.assign_public_ip
   }
 }
+
+output "state_bucket" {
+  description = "Terraform state of the sandbox deployments."
+  value       = module.state_bucket.bucket
+}
+
+output "plan_worker_role_arn" {
+  description = "The role a partner's plan role trusts."
+  value       = module.plan_worker.task_role_arn
+}
+
+output "apply_worker_role_arn" {
+  description = "The role a partner's apply role trusts."
+  value       = module.apply_worker.task_role_arn
+}

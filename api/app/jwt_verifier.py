@@ -37,6 +37,9 @@ class AuthUnavailable(Exception):  # noqa: N818 - mapped to 503
 class TokenClaims:
     sub: str
     client_id: str
+    # When the user last signed in (Cognito's `auth_time`, seconds). Used to ask for a fresh
+    # sign-in before showing the sandbox external id. None when the token has no such claim.
+    auth_time: int | None = None
 
 
 class _SigningKey(Protocol):
@@ -90,4 +93,9 @@ class JwtVerifier:
             raise TokenError
         if not isinstance(claims["sub"], str) or not claims["sub"]:
             raise TokenError
-        return TokenClaims(sub=claims["sub"], client_id=claims["client_id"])
+        auth_time = claims.get("auth_time")
+        return TokenClaims(
+            sub=claims["sub"],
+            client_id=claims["client_id"],
+            auth_time=auth_time if isinstance(auth_time, int) and auth_time > 0 else None,
+        )

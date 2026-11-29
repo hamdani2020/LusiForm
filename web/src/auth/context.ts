@@ -7,6 +7,8 @@ export interface AuthContextValue {
   signOut: () => void;
   /** Start a fresh sign-in (used when the session has ended). */
   signIn: () => void;
+  /** Sign in again with a password prompt, for actions that need a fresh sign-in. */
+  reauthenticate: () => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

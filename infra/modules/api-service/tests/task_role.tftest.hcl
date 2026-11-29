@@ -14,6 +14,12 @@ mock_provider "aws" {
   mock_resource "aws_iam_role" {
     defaults = { arn = "arn:aws:iam::111111111111:role/mocked" }
   }
+  mock_resource "aws_ecs_task_definition" {
+    defaults = {
+      arn                  = "arn:aws:ecs:us-east-1:111111111111:task-definition/mock:1"
+      arn_without_revision = "arn:aws:ecs:us-east-1:111111111111:task-definition/mock"
+    }
+  }
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
   }
@@ -57,6 +63,22 @@ variables {
   artifact_bucket = {
     name = "artifacts"
     arn  = "arn:aws:s3:::artifacts"
+  }
+  sandbox = {
+    plan_queue = {
+      url = "https://sqs.us-east-1.amazonaws.com/111111111111/plan"
+      arn = "arn:aws:sqs:us-east-1:111111111111:plan"
+    }
+    apply_queue = {
+      url = "https://sqs.us-east-1.amazonaws.com/111111111111/apply"
+      arn = "arn:aws:sqs:us-east-1:111111111111:apply"
+    }
+    state_bucket = {
+      name = "state"
+      arn  = "arn:aws:s3:::state"
+    }
+    plan_worker_role_arn  = "arn:aws:iam::111111111111:role/plan-worker"
+    apply_worker_role_arn = "arn:aws:iam::111111111111:role/apply-worker"
   }
 }
 
@@ -141,5 +163,61 @@ run "api_sends_validation_jobs_and_writes_only_packages" {
       for s in data.aws_iam_policy_document.task.statement : contains(s.actions, "s3:PutObject")
     ])
     error_message = "the API must be able to cache the full package"
+  }
+}
+
+run "api_sends_plan_and_apply_jobs_but_cannot_receive_them" {
+  command = apply # mocked
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.task.statement :
+      !contains(s.actions, "sqs:ReceiveMessage")
+      if contains(s.resources, var.sandbox.plan_queue.arn) || contains(s.resources, var.sandbox.apply_queue.arn)
+    ])
+    error_message = "the API only sends to the plan and apply queues"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.task.statement :
+      contains(s.actions, "sqs:SendMessage") && contains(s.resources, var.sandbox.apply_queue.arn)
+    ])
+    error_message = "the API must be able to queue an apply"
+  }
+}
+
+run "api_reads_state_but_cannot_write_it_and_reaches_only_external_id_secrets" {
+  command = apply # mocked
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.task.statement :
+      !contains(s.actions, "s3:PutObject") && !contains(s.actions, "s3:DeleteObject")
+      if contains(s.resources, "${var.sandbox.state_bucket.arn}/*")
+    ])
+    error_message = "the API must never write the sandbox state"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.task.statement :
+      s.sid == "ManageExternalIds" && alltrue([for r in s.resources : endswith(r, "/sandbox-external-id-*")])
+    ])
+    error_message = "the API reaches only the external id secrets"
+  }
+}
+
+run "the_live_report_task_has_no_task_role_so_it_cannot_call_aws" {
+  command = apply # mocked
+
+  assert {
+    condition     = aws_ecs_task_definition.live_report.task_role_arn == null || aws_ecs_task_definition.live_report.task_role_arn == ""
+    error_message = "the live report must run without a task role"
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_rule.live_report.schedule_expression == "cron(0 6 * * ? *)"
+    error_message = "the report runs once a day"
   }
 }

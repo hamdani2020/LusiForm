@@ -178,6 +178,52 @@ ENDPOINTS: list[Endpoint] = [
             ("GET", "diagram.svg"),
         )
     ],
+    # Sandbox deployment (sandbox-deployment spec). The partner admin routes act on the caller's
+    # own partner only; the version and plan routes name a resource by id.
+    Endpoint("POST", "/api/admin/sandbox-accounts", Kind.COLLECTION),
+    Endpoint("GET", "/api/admin/sandbox-accounts", Kind.COLLECTION),
+    Endpoint("POST", "/api/admin/sandbox-accounts/verify", Kind.COLLECTION),
+    Endpoint("GET", "/api/admin/sandbox-accounts/setup", Kind.COLLECTION),
+    Endpoint("PUT", "/api/admin/approval-policy", Kind.COLLECTION),
+    Endpoint("GET", "/api/admin/live-resources", Kind.COLLECTION),
+    Endpoint(
+        "GET",
+        "/api/projects/{project_id}/versions/{version_id}/sandbox",
+        Kind.TENANT,
+        {"project_id": "seed_project_id", "version_id": "version_id"},
+    ),
+    Endpoint(
+        "POST",
+        "/api/projects/{project_id}/versions/{version_id}/sandbox/plans",
+        Kind.TENANT,
+        {"project_id": "seed_project_id", "version_id": "version_id"},
+        body={"container_image": "registry.example.com/app:1"},
+    ),
+    Endpoint(
+        "POST",
+        "/api/projects/{project_id}/versions/{version_id}/sandbox/teardown-plans",
+        Kind.TENANT,
+        {"project_id": "seed_project_id", "version_id": "version_id"},
+    ),
+    *[
+        Endpoint(
+            method,
+            f"/api/sandbox/plans/{{plan_id}}{tail}",
+            Kind.TENANT,
+            {"plan_id": "plan_id"},
+            body=body,
+        )
+        for method, tail, body in (
+            ("GET", "", None),
+            ("GET", "/text", None),
+            ("GET", "/changes", None),
+            ("GET", "/drift", None),
+            ("GET", "/log", None),
+            ("POST", "/approvals", {"plan_hash": "a" * 64}),
+            ("POST", "/apply", None),
+            ("POST", "/destroy", None),
+        )
+    ],
     # Platform-global, read-only template catalog: same for every partner, no tenant rows.
     Endpoint("GET", "/api/templates/startup/current/schema", Kind.COLLECTION),
 ]

@@ -61,6 +61,7 @@ from app.data.generation import GraphConflict
 from app.enums import JobKind
 from app.errors import NotFound
 from app.hooks import on_generation_succeeded
+from app.sandbox.results import EXPECTED_KIND, SANDBOX_RESULTS, apply_sandbox_result
 
 log = get_logger("api.results")
 
@@ -110,6 +111,14 @@ def apply_result(
         owner = system.jobs.owner_of(result.job_id)
     if owner is None:
         return Applied.UNKNOWN_JOB
+    if isinstance(result, SANDBOX_RESULTS):
+        if owner.kind != EXPECTED_KIND[type(result)]:
+            log.error("result does not match its job's kind", job_id=str(result.job_id))
+            return Applied.UNKNOWN_JOB
+        with db.system_tenant(owner.partner_id) as repos:
+            changed = apply_sandbox_result(repos, result)
+        return Applied.APPLIED if changed else Applied.DUPLICATE
+
     # A result must match the kind of the job it names. A mismatched one is left on the queue.
     expected_kind = (
         JobKind.GENERATE

@@ -38,7 +38,12 @@ class WorkerSettings(BaseAppSettings):
 
     # Which jobs this process runs. `generation` renders and packages; `validator` runs the four
     # validators, in an image and a task with no internet access.
-    worker_role: Literal["generation", "validator"] = "generation"
+    worker_role: Literal["generation", "validator", "plan", "apply"] = "generation"
+
+    # Sandbox workers (`plan` and `apply` roles): the bucket holding Terraform state, and how long
+    # one Terraform command may run before it is stopped.
+    state_bucket: str | None = None
+    terraform_timeout_seconds: float = Field(default=3000.0, gt=0, le=3600)
 
     # Validator time limits, in seconds. A tool that overruns is killed and reported `errored`,
     # which blocks export (fail closed). Together they keep a standard project under 40 s.

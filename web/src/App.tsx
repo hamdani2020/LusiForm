@@ -16,6 +16,8 @@ import { EstimatePage } from "@/pages/EstimatePage";
 import { HandoffPage } from "@/pages/HandoffPage";
 import { IntakePage } from "@/pages/IntakePage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
+import { SandboxAccountsPage } from "@/pages/SandboxAccountsPage";
+import { SandboxPage } from "@/pages/SandboxPage";
 import { TerraformPage } from "@/pages/TerraformPage";
 import { VersionHistoryPage } from "@/pages/VersionHistoryPage";
 import { VersionPage } from "@/pages/VersionPage";
@@ -85,6 +87,14 @@ function SignedIn() {
             <Route
               path="/projects/:projectId/versions/:versionId/terraform"
               element={<TerraformPage me={state.me} onSignOut={signOut} />}
+            />
+            <Route
+              path="/projects/:projectId/versions/:versionId/sandbox"
+              element={<SandboxPage me={state.me} onSignOut={signOut} />}
+            />
+            <Route
+              path="/admin/sandbox"
+              element={<SandboxAccountsPage me={state.me} onSignOut={signOut} />}
             />
             <Route
               path="/projects/:projectId/versions/:versionId/handoff"

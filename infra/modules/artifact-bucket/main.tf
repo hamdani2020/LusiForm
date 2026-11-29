@@ -1,10 +1,11 @@
 # S3 bucket for generated artifacts (Terraform projects, diagrams, zips): private,
-# KMS-encrypted, versioned, TLS-only.
+# KMS-encrypted, versioned, TLS-only. Also used, with purpose = "state", for the sandbox
+# deployments' Terraform state (see envs/*/main.tf).
 
 data "aws_caller_identity" "current" {}
 
 resource "aws_s3_bucket" "this" {
-  bucket = "${var.name_prefix}-artifacts-${data.aws_caller_identity.current.account_id}"
+  bucket = "${var.name_prefix}-${var.purpose}-${data.aws_caller_identity.current.account_id}"
 }
 
 resource "aws_s3_bucket_ownership_controls" "this" {

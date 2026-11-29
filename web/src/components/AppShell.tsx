@@ -59,6 +59,14 @@ export function AppShell({ me, onSignOut, page, children }: AppShellProps) {
                 <ul className="flex flex-col gap-1" aria-label="Administration">
                   {adminItems.map((item) => (
                     <li key={item.label}>
+                      {item.to ? (
+                        <Link
+                          to={item.to}
+                          className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-navy hover:bg-secondary"
+                        >
+                          {item.label}
+                        </Link>
+                      ) : (
                       <button
                         type="button"
                         disabled
@@ -67,6 +75,7 @@ export function AppShell({ me, onSignOut, page, children }: AppShellProps) {
                       >
                         {item.label}
                       </button>
+                      )}
                     </li>
                   ))}
                 </ul>

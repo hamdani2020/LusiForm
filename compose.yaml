@@ -62,6 +62,8 @@ services:
     volumes:
       - ./api:/app/api
       - ./common:/app/common
+      # Read-only: a test checks the vendored sandbox policy equals the template's own file.
+      - ./templates:/app/templates:ro
       - api_venv:/app/api/.venv
     depends_on:
       db:
@@ -82,10 +84,16 @@ services:
       # Created by docker/localstack/init-aws.sh.
       JOB_QUEUE_NAME: lusiform-jobs-local
       VALIDATION_QUEUE_NAME: lusiform-validation-local
+      PLAN_QUEUE_NAME: lusiform-plan-local
+      APPLY_QUEUE_NAME: lusiform-apply-local
       RESULT_QUEUE_NAME: lusiform-results-local
       ARTIFACT_BUCKET: lusiform-artifacts-local
       # Where the browser reaches LocalStack, for download links.
       ARTIFACT_PUBLIC_ENDPOINT_URL: http://localhost:4566
+      # Sandbox deployment: where state lives and the worker roles the partner's roles trust.
+      STATE_BUCKET: ${STATE_BUCKET:-lusiform-state-local}
+      PLAN_WORKER_ROLE_ARN: ${PLAN_WORKER_ROLE_ARN:-}
+      APPLY_WORKER_ROLE_ARN: ${APPLY_WORKER_ROLE_ARN:-}
       # Cognito (real pool; not emulated locally). Unset means protected routes return 503.
       COGNITO_REGION: ${COGNITO_REGION:-}
       COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:-}
@@ -169,6 +177,57 @@ services:
       localstack:
         condition: service_healthy
 
+  # The sandbox workers need real AWS (a partner sandbox account) and a state bucket, so they do
+  # not start with `docker compose up`. Start them with `--profile sandbox` and your own AWS
+  # credentials in the git-ignored .env. Local dev must never use real partner credentials.
+  plan-worker:
+    profiles: ["sandbox"]
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+      target: validator-dev
+      args:
+        BUILD_DNS: ${BUILD_DNS:-}
+    environment:
+      <<: *aws-env
+      SERVICE_NAME: lusiform-plan-worker
+      WORKER_ROLE: plan
+      JOB_QUEUE_NAME: lusiform-plan-local
+      RESULT_QUEUE_NAME: lusiform-results-local
+      ARTIFACT_BUCKET: lusiform-artifacts-local
+      STATE_BUCKET: ${STATE_BUCKET:-lusiform-state-local}
+    volumes:
+      - ./worker:/app/worker
+      - ./common:/app/common
+      - plan_worker_venv:/app/worker/.venv
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  apply-worker:
+    profiles: ["sandbox"]
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+      target: validator-dev
+      args:
+        BUILD_DNS: ${BUILD_DNS:-}
+    environment:
+      <<: *aws-env
+      SERVICE_NAME: lusiform-apply-worker
+      WORKER_ROLE: apply
+      JOB_QUEUE_NAME: lusiform-apply-local
+      RESULT_QUEUE_NAME: lusiform-results-local
+      ARTIFACT_BUCKET: lusiform-artifacts-local
+      STATE_BUCKET: ${STATE_BUCKET:-lusiform-state-local}
+    volumes:
+      - ./worker:/app/worker
+      - ./common:/app/common
+      - apply_worker_venv:/app/worker/.venv
+    depends_on:
+      localstack:
+        condition: service_healthy
+
   web:
     build:
       context: ./web
@@ -195,6 +254,8 @@ networks:
 
 volumes:
   validator_venv:
+  plan_worker_venv:
+  apply_worker_venv:
   db_data:
   api_venv:
   worker_venv:

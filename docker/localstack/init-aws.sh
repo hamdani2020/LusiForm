@@ -27,4 +27,6 @@ queue() {
 
 queue lusiform-jobs-local lusiform-jobs-dlq-local 3 30
 queue lusiform-validation-local lusiform-validation-dlq-local 3 60
+queue lusiform-plan-local lusiform-plan-dlq-local 3 900
+queue lusiform-apply-local lusiform-apply-dlq-local 1 3600
 queue lusiform-results-local lusiform-results-dlq-local 5 30

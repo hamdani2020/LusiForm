@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, UniqueConstraint, text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,7 +18,14 @@ from app.data.models.base import (
     updated_at_col,
     uuid_pk,
 )
-from app.enums import CheckStatus, DeploymentAction, JobStatus, PlanStatus, SandboxStatus
+from app.enums import (
+    CheckStatus,
+    DeploymentAction,
+    JobStatus,
+    PlanStatus,
+    RoleStatus,
+    SandboxStatus,
+)
 
 
 class ArchitectureGraph(Base):
@@ -90,6 +97,8 @@ class SandboxAccount(Base):
         UniqueConstraint("id", "partner_id"),
         CheckConstraint(r"aws_account_id ~ '^\d{12}$'", name="aws_account_id_format"),
         in_check("status", SandboxStatus, "status"),
+        in_check("plan_role_status", RoleStatus, "plan_role_status"),
+        in_check("apply_role_status", RoleStatus, "apply_role_status"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -100,6 +109,21 @@ class SandboxAccount(Base):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default=SandboxStatus.PENDING.value, server_default="pending"
     )
+    # The sandbox has two roles in the partner's account: a read-only plan role and an apply role
+    # (`role_arn`). Each is verified on its own; `status` is `verified` only when both are.
+    name: Mapped[str | None] = mapped_column(String(100))
+    region: Mapped[str | None] = mapped_column(String(30))
+    plan_role_arn: Mapped[str | None] = mapped_column(String(2048))
+    plan_role_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=RoleStatus.PENDING.value, server_default="pending"
+    )
+    apply_role_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=RoleStatus.PENDING.value, server_default="pending"
+    )
+    verified_at: Mapped[datetime | None] = mapped_column()
+    # The template version the partner's policy was generated for.
+    policy_template_version: Mapped[str | None] = mapped_column(String(20))
+    failure_reason: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = created_at_col()
     updated_at: Mapped[datetime] = updated_at_col()
 
@@ -119,6 +143,19 @@ class DeploymentPlan(Base):
         CheckConstraint("state_serial >= 0", name="state_serial_non_negative"),
         in_check("action", DeploymentAction, "action"),
         in_check("status", PlanStatus, "status"),
+        tenant_fk("users", "created_by"),
+        CheckConstraint(
+            "status NOT IN ('ready', 'approved', 'superseded', 'stale') OR ("
+            "plan_hash IS NOT NULL AND plan_output_s3_key IS NOT NULL AND "
+            "plan_file_s3_key IS NOT NULL AND plan_json_s3_key IS NOT NULL AND "
+            "plan_file_sha256 IS NOT NULL AND state_serial IS NOT NULL AND "
+            "counts_json IS NOT NULL)",
+            name="ready_has_results",
+        ),
+        CheckConstraint(
+            "plan_file_sha256 IS NULL OR plan_file_sha256 ~ '^[0-9a-f]{64}$'",
+            name="plan_file_sha256_format",
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -127,12 +164,27 @@ class DeploymentPlan(Base):
     sandbox_account_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
     # A teardown needs its own plan, so the plan records which action it is for.
     action: Mapped[str] = mapped_column(String(20), nullable=False)
-    plan_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    plan_output_s3_key: Mapped[str] = mapped_column(String(1024), nullable=False)
-    state_serial: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default=PlanStatus.READY.value, server_default="ready"
+    # The result. Null while the plan is queued; written once when it goes ready, then fixed
+    # (a database trigger enforces it).
+    plan_hash: Mapped[str | None] = mapped_column(String(64))
+    plan_output_s3_key: Mapped[str | None] = mapped_column(String(1024))  # plan.txt, scrubbed
+    plan_json_s3_key: Mapped[str | None] = mapped_column(String(1024))  # plan.json, scrubbed
+    plan_file_s3_key: Mapped[str | None] = mapped_column(String(1024))  # the saved `tfplan`
+    plan_file_sha256: Mapped[str | None] = mapped_column(String(64))
+    state_serial: Mapped[int | None] = mapped_column(BigInteger)
+    counts_json: Mapped[dict[str, Any] | None] = mapped_column()
+    terraform_version: Mapped[str | None] = mapped_column(String(20))
+    # The non-secret Terraform variables the plan was made with. Part of the plan hash.
+    variables_json: Mapped[dict[str, Any]] = mapped_column(
+        nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=PlanStatus.QUEUED.value, server_default="queued"
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    error: Mapped[str | None] = mapped_column(Text)
+    # Set when the plan goes stale: the serial the sandbox state was found at.
+    stale_serial: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = created_at_col()
 
 
@@ -157,6 +209,9 @@ class Deployment(Base):
     __tablename__ = "deployments"
     __table_args__ = (
         tenant_fk("deployment_plans", "plan_id"),
+        tenant_fk("users", "created_by"),
+        # A plan is run at most once. A failed run needs a new plan: the state may have moved.
+        UniqueConstraint("plan_id"),
         in_check("action", DeploymentAction, "action"),
         in_check("status", JobStatus, "status"),
     )
@@ -171,6 +226,23 @@ class Deployment(Base):
     started_at: Mapped[datetime | None] = mapped_column()
     finished_at: Mapped[datetime | None] = mapped_column()
     outputs_json: Mapped[dict[str, Any] | None] = mapped_column()  # non-secret outputs only
+    created_by: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(50))
+    error: Mapped[str | None] = mapped_column(Text)  # a message safe to show
+    log_s3_key: Mapped[str | None] = mapped_column(String(1024))  # the scrubbed run log
+    counts_json: Mapped[dict[str, Any] | None] = mapped_column()
+    serial_after: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = created_at_col()
+
+
+class LiveResourceReport(Base):
+    """Append-only: one row per partner per daily report run."""
+
+    __tablename__ = "live_resource_reports"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    partner_id: Mapped[uuid.UUID] = partner_fk()
+    report_json: Mapped[dict[str, Any]] = mapped_column(nullable=False)
     created_at: Mapped[datetime] = created_at_col()
 
 

@@ -64,7 +64,7 @@ export class AuthClient {
   }
 
   /** Build the hosted-login URL and remember the PKCE verifier and state for the callback. */
-  createAuthorizeUrl(): Promise<string> {
+  createAuthorizeUrl(prompt?: "login"): Promise<string> {
     // Memoised so React StrictMode's double effect cannot store two different verifiers.
     this.authorizeUrl ??= (async () => {
       const verifier = randomString(48);
@@ -80,6 +80,8 @@ export class AuthClient {
         code_challenge_method: "S256",
         code_challenge: await challengeFor(verifier),
       });
+      // `login` makes the hosted login ask for the password again, so `auth_time` is fresh.
+      if (prompt) params.set("prompt", prompt);
       return `${this.config.domain}/oauth2/authorize?${params.toString()}`;
     })();
     return this.authorizeUrl;

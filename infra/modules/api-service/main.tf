@@ -3,6 +3,7 @@
 #
 #   migrate    alembic upgrade head, before each API rollout
 #   bootstrap  creates the first platform operator (see infra/README.md)
+#   live-report the daily live-resources report, run by EventBridge (live-report.tf)
 
 locals {
   common_env = [
@@ -32,6 +33,11 @@ locals {
     { name = "VALIDATION_QUEUE_URL", value = var.validation_queue.url },
     { name = "RESULT_QUEUE_URL", value = var.result_queue.url },
     { name = "ARTIFACT_BUCKET", value = var.artifact_bucket.name },
+    { name = "PLAN_QUEUE_URL", value = var.sandbox.plan_queue.url },
+    { name = "APPLY_QUEUE_URL", value = var.sandbox.apply_queue.url },
+    { name = "STATE_BUCKET", value = var.sandbox.state_bucket.name },
+    { name = "PLAN_WORKER_ROLE_ARN", value = var.sandbox.plan_worker_role_arn },
+    { name = "APPLY_WORKER_ROLE_ARN", value = var.sandbox.apply_worker_role_arn },
   ])
 
   log_config = {
@@ -47,7 +53,7 @@ locals {
 }
 
 resource "aws_cloudwatch_log_group" "this" {
-  for_each = toset(["api", "migrate", "bootstrap"])
+  for_each = toset(["api", "migrate", "bootstrap", "live-report"])
 
   name              = "/lusiform/${var.environment}/${each.key}"
   retention_in_days = var.log_retention_days

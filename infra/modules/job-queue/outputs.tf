@@ -45,3 +45,35 @@ output "validation_dlq_url" {
 output "validation_dlq_arn" {
   value = aws_sqs_queue.validation_dlq.arn
 }
+
+output "plan_url" {
+  value = aws_sqs_queue.plan.url
+}
+
+output "plan_arn" {
+  value = aws_sqs_queue.plan.arn
+}
+
+output "plan_dlq_url" {
+  value = aws_sqs_queue.plan_dlq.url
+}
+
+output "plan_dlq_arn" {
+  value = aws_sqs_queue.plan_dlq.arn
+}
+
+output "apply_url" {
+  value = aws_sqs_queue.apply.url
+}
+
+output "apply_arn" {
+  value = aws_sqs_queue.apply.arn
+}
+
+output "apply_dlq_url" {
+  value = aws_sqs_queue.apply_dlq.url
+}
+
+output "apply_dlq_arn" {
+  value = aws_sqs_queue.apply_dlq.arn
+}

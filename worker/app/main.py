@@ -82,6 +82,9 @@ def build_handlers(settings: WorkerSettings, client: QueueClient) -> dict[str, H
         handlers[VALIDATE] = ValidationHandler(settings, store, cast(Any, client), results_url)
         return handlers
 
+    if settings.worker_role in ("plan", "apply"):
+        return _sandbox_handlers(settings, store, cast(Any, client), results_url, handlers)
+
     from app.diagram.handler import JOB_TYPE as DIAGRAM
     from app.diagram.handler import DiagramHandler
     from app.generation import JOB_TYPE, GenerationHandler
@@ -91,6 +94,41 @@ def build_handlers(settings: WorkerSettings, client: QueueClient) -> dict[str, H
     handlers[JOB_TYPE] = GenerationHandler(settings, store, cast(Any, client), results_url)
     handlers[PACKAGE] = PackageHandler(settings, store, cast(Any, client), results_url)
     handlers[DIAGRAM] = DiagramHandler(settings, store, cast(Any, client), results_url)
+    return handlers
+
+
+def _sandbox_handlers(
+    settings: WorkerSettings,
+    store: Any,
+    client: Any,
+    results_url: str,
+    handlers: dict[str, Handler],
+) -> dict[str, Handler]:
+    """Plan worker: verify and plan. Apply worker: verify and apply. Never the other's job."""
+    import boto3
+
+    from app.sandbox import handlers as sandbox
+    from app.sandbox.access import S3StateSerial, SecretsExternalIds, StsRoleChecker
+    from app.sandbox.terraform import SubprocessTerraform
+
+    region = settings.aws_region
+    if not settings.state_bucket:
+        raise RuntimeError("set STATE_BUCKET")
+    parts: dict[str, Any] = {
+        "externals": SecretsExternalIds(boto3.client("secretsmanager", region_name=region)),
+        "roles": StsRoleChecker(boto3.client("sts", region_name=region), region),
+        "state": S3StateSerial(boto3.client("s3", region_name=region), settings.state_bucket),
+        "terraform": lambda access: SubprocessTerraform(
+            access, timeout_seconds=settings.terraform_timeout_seconds
+        ),
+    }
+    handlers[sandbox.VERIFY] = sandbox.VerifyHandler(settings, store, client, results_url, **parts)
+    if settings.worker_role == "plan":
+        handlers[sandbox.PLAN] = sandbox.PlanHandler(settings, store, client, results_url, **parts)
+    else:
+        handlers[sandbox.APPLY] = sandbox.ApplyHandler(
+            settings, store, client, results_url, **parts
+        )
     return handlers
 
 

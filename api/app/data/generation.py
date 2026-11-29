@@ -24,10 +24,13 @@ from app.data.base import IdRepository, TenantRepository
 from app.data.models import (
     ArchitectureGraph,
     Artifact,
+    Deployment,
+    DeploymentPlan,
     GenerationJob,
     OutboxMessage,
     Project,
     ProjectVersion,
+    SandboxAccount,
 )
 from app.enums import JobKind, JobStatus
 from app.errors import NotFound
@@ -228,7 +231,7 @@ class JobOwner:
 
     partner_id: uuid.UUID
     version_id: uuid.UUID
-    kind: str  # generate, validate or package
+    kind: str  # generate, validate, package, diagram, plan, apply or verify
 
 
 class OutboxPublisherRepository:
@@ -270,13 +273,47 @@ class JobDirectoryRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    def partners_with_verified_sandbox(self) -> list[uuid.UUID]:
+        """Partners whose sandbox account is verified (the daily report's scope)."""
+        rows = self._session.execute(
+            select(SandboxAccount.partner_id).where(SandboxAccount.status == "verified")
+        ).scalars()
+        return list(rows)
+
     def owner_of(self, job_id: uuid.UUID) -> JobOwner | None:
         row = self._session.execute(
             select(
                 GenerationJob.partner_id, GenerationJob.project_version_id, GenerationJob.kind
             ).where(GenerationJob.id == job_id)
         ).one_or_none()
-        return None if row is None else JobOwner(row[0], row[1], row[2])
+        if row is not None:
+            return JobOwner(row[0], row[1], row[2])
+        # Sandbox work has no generation_jobs row: a plan, a deployment (apply or destroy run)
+        # and a sandbox verification are each identified by their own table's id.
+        plan = self._session.execute(
+            select(DeploymentPlan.partner_id, DeploymentPlan.project_version_id).where(
+                DeploymentPlan.id == job_id
+            )
+        ).one_or_none()
+        if plan is not None:
+            return JobOwner(plan[0], plan[1], "plan")
+        run = self._session.execute(
+            select(Deployment.partner_id, DeploymentPlan.project_version_id)
+            .join(
+                DeploymentPlan,
+                (DeploymentPlan.id == Deployment.plan_id)
+                & (DeploymentPlan.partner_id == Deployment.partner_id),
+            )
+            .where(Deployment.id == job_id)
+        ).one_or_none()
+        if run is not None:
+            return JobOwner(run[0], run[1], "apply")
+        account = self._session.execute(
+            select(SandboxAccount.partner_id, SandboxAccount.id).where(SandboxAccount.id == job_id)
+        ).one_or_none()
+        if account is not None:
+            return JobOwner(account[0], account[1], "verify")
+        return None
 
 
 class SystemRepositories:

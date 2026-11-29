@@ -21,3 +21,7 @@ output "migrate_task_family" {
 output "bootstrap_task_family" {
   value = aws_ecs_task_definition.bootstrap.family
 }
+
+output "live_report_task_family" {
+  value = aws_ecs_task_definition.live_report.family
+}

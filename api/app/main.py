@@ -18,6 +18,7 @@ from app.routers import (
     jobs,
     me,
     projects,
+    sandbox,
     templates,
     validation,
     versions,
@@ -78,6 +79,9 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     app.include_router(downloads.router)
     app.include_router(diagram.router)
     app.include_router(templates.router)
+    app.include_router(sandbox.admin)
+    app.include_router(sandbox.version_router)
+    app.include_router(sandbox.plans_router)
     app.include_router(admin_router)
     app.include_router(operator_router)
     return app

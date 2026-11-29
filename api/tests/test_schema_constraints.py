@@ -138,7 +138,13 @@ def seed_partner_graph(engine: Engine) -> Seed:
             action="apply",
             plan_hash=SHA,
             plan_output_s3_key="plan.txt",
+            plan_json_s3_key="plan.json",
+            plan_file_s3_key="tfplan",
+            plan_file_sha256=SHA,
+            counts_json={"add": 1, "change": 0, "destroy": 0},
+            terraform_version="1.10.5",
             state_serial=3,
+            status="ready",
         )
         s.add_all([est, graph, art, val, audit, plan])
         s.flush()
@@ -407,13 +413,13 @@ def test_deployment_plan_identity_is_fixed_but_status_moves(migrated_engine: Eng
     with pytest.raises(IntegrityError, match="immutable"):
         run("TRUNCATE deployment_plans CASCADE")
 
-    run("UPDATE deployment_plans SET status = 'approved' WHERE id = :id")
+    run("UPDATE deployment_plans SET status = 'superseded' WHERE id = :id")
     with migrated_engine.connect() as conn:
         row = conn.execute(
             text("SELECT status, plan_hash, state_serial FROM deployment_plans WHERE id = :id"),
             pid,
         ).one()
-    assert tuple(row) == ("approved", SHA, 3)
+    assert tuple(row) == ("superseded", SHA, 3)
 
 
 # --- 3.8 no secret values; structural expectations ---

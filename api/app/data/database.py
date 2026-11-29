@@ -46,6 +46,14 @@ from app.data.repositories import (
     UserRepository,
     UserRoleRepository,
 )
+from app.data.sandbox import (
+    DeploymentPlanRepository,
+    DeploymentRepository,
+    LiveReportRepository,
+    PartnerSettingsRepository,
+    PlanApprovalRepository,
+    SandboxAccountRepository,
+)
 from app.data.validation import ValidationFindingRepository, ValidationRunRepository
 
 
@@ -67,6 +75,12 @@ class TenantRepositories:
         self.diagrams = DiagramArtifactRepository(ctx, session)
         self.validation_runs = ValidationRunRepository(ctx, session)
         self.validation_findings = ValidationFindingRepository(ctx, session)
+        self.sandbox_accounts = SandboxAccountRepository(ctx, session)
+        self.partner_settings = PartnerSettingsRepository(ctx, session)
+        self.plans = DeploymentPlanRepository(ctx, session)
+        self.approvals = PlanApprovalRepository(ctx, session)
+        self.deployments = DeploymentRepository(ctx, session)
+        self.live_reports = LiveReportRepository(ctx, session)
         self.assumption_sets = AssumptionSetRepository(ctx, session)
         self.estimates = EstimateRepository(ctx, session)
         self.assumption_defaults = AssumptionDefaultsRepository(ctx, session)

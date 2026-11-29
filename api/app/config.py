@@ -51,6 +51,18 @@ class ApiSettings(BaseAppSettings):
     # Where a browser reaches S3, for download links. Unset in AWS; set locally because the
     # API reaches LocalStack at a different address than the browser does.
     artifact_public_endpoint_url: str | None = None
+    # Sandbox deployment. The plan and apply workers each have a queue and an IAM role; the
+    # partner's trust policies name those roles. The state bucket holds Terraform state for
+    # sandbox deployments (Lusiform's own bucket, not the partner's account).
+    plan_queue_url: str | None = None
+    plan_queue_name: str | None = None
+    apply_queue_url: str | None = None
+    apply_queue_name: str | None = None
+    state_bucket: str | None = None
+    plan_worker_role_arn: str | None = None
+    apply_worker_role_arn: str | None = None
+    # How recent a sign-in must be to open the one-time sandbox setup view, in seconds.
+    step_up_seconds: int = Field(default=300, ge=30, le=3600)
     # How often the outbox publisher looks for new messages, and the result consumer's long poll.
     outbox_poll_seconds: float = Field(default=2.0, gt=0, le=60)
     result_poll_wait_seconds: int = Field(default=10, ge=0, le=20)

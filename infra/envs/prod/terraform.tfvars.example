@@ -7,3 +7,4 @@ web_base_urls         = ["https://prod.app.example.com"]
 api_image_tag         = "CHANGE-ME"
 worker_image_tag      = "CHANGE-ME"
 validator_image_tag   = "CHANGE-ME"
+sandbox_worker_image_tag = "CHANGE-ME"

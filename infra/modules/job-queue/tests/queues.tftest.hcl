@@ -123,3 +123,27 @@ run "validation_queue_has_its_own_dead_letter_queue_and_is_encrypted" {
     error_message = "visibility must outlast the four validator timeouts combined"
   }
 }
+
+run "plan_and_apply_have_their_own_queues" {
+  command = apply # mocked
+
+  assert {
+    condition = alltrue([
+      aws_sqs_queue.plan.name == "lusiform-test-plan",
+      aws_sqs_queue.apply.name == "lusiform-test-apply",
+      aws_sqs_queue.plan.kms_master_key_id == var.kms_key_arn,
+      aws_sqs_queue.apply.kms_master_key_id == var.kms_key_arn,
+    ])
+    error_message = "plan and apply jobs need their own encrypted queues"
+  }
+
+  assert {
+    condition     = jsondecode(aws_sqs_queue.apply.redrive_policy).maxReceiveCount == 1
+    error_message = "an apply job is received once: the queue never runs an apply twice"
+  }
+
+  assert {
+    condition     = jsondecode(aws_sqs_queue.plan.redrive_policy).maxReceiveCount == 3
+    error_message = "a plan job gets the worker's three attempts"
+  }
+}

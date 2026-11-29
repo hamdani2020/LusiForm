@@ -125,3 +125,29 @@ variable "artifact_bucket" {
     arn  = string
   })
 }
+
+variable "sandbox" {
+  description = "Sandbox deployment: the plan and apply queues (send only), the state bucket (the API reads a state's serial), and the worker roles the partner's roles trust."
+  type = object({
+    plan_queue = object({
+      url = string
+      arn = string
+    })
+    apply_queue = object({
+      url = string
+      arn = string
+    })
+    state_bucket = object({
+      name = string
+      arn  = string
+    })
+    plan_worker_role_arn  = string
+    apply_worker_role_arn = string
+  })
+}
+
+variable "live_report_schedule" {
+  description = "EventBridge schedule of the daily live-resources report."
+  type        = string
+  default     = "cron(0 6 * * ? *)"
+}

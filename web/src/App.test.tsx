@@ -263,11 +263,15 @@ describe("authenticated shell", () => {
     await signInThroughCallback(fn);
 
     const admin = await screen.findByRole("list", { name: "Administration" });
+    // Sandbox Accounts has its page; the others arrive with a later spec.
     expect(within(admin).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "Users & Roles",
-      "Sandbox Accounts",
       "Default Assumptions",
     ]);
+    expect(within(admin).getByRole("link", { name: "Sandbox Accounts" })).toHaveAttribute(
+      "href",
+      "/admin/sandbox",
+    );
     expect(screen.queryByText("Template Versions")).not.toBeInTheDocument();
     expect(screen.queryByText("Audit Log")).not.toBeInTheDocument();
     expect(screen.getByTestId("user-role")).toHaveTextContent("Partner admin");

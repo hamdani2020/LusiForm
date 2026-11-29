@@ -9,10 +9,18 @@ from app.data.models.sandbox import (
     Deployment,
     DeploymentPlan,
     DiagramArtifact,
+    LiveResourceReport,
     PlanApproval,
     SandboxAccount,
 )
-from app.data.models.tenant import IntakeDraft, Partner, Project, User, UserRole
+from app.data.models.tenant import (
+    IntakeDraft,
+    Partner,
+    PartnerSetting,
+    Project,
+    User,
+    UserRole,
+)
 from app.data.models.versions import (
     Artifact,
     AssumptionSet,
@@ -38,8 +46,10 @@ __all__ = [
     "GenerationJob",
     "IdempotencyKey",
     "IntakeDraft",
+    "LiveResourceReport",
     "OutboxMessage",
     "Partner",
+    "PartnerSetting",
     "PlanApproval",
     "PriceCacheEntry",
     "Project",

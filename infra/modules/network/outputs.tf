@@ -22,13 +22,14 @@ output "assign_public_ip" {
 }
 
 output "security_group_ids" {
-  description = "alb, api, worker, validator, db."
+  description = "alb, api, worker, sandbox_worker, validator, db."
   value = {
-    alb       = aws_security_group.alb.id
-    api       = aws_security_group.api.id
-    worker    = aws_security_group.worker.id
-    validator = aws_security_group.validator.id
-    db        = aws_security_group.db.id
+    alb            = aws_security_group.alb.id
+    api            = aws_security_group.api.id
+    worker         = aws_security_group.worker.id
+    sandbox_worker = aws_security_group.sandbox_worker.id
+    validator      = aws_security_group.validator.id
+    db             = aws_security_group.db.id
   }
 }
 

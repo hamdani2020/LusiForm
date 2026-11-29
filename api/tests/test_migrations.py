@@ -31,6 +31,8 @@ EXPECTED_TABLES = {
     "assumption_defaults",
     "price_cache",
     "validation_findings",
+    "partner_settings",
+    "live_resource_reports",
 }
 
 
@@ -60,7 +62,7 @@ def _db_objects(url: str) -> tuple[int, int]:
 
 def test_models_cover_exactly_the_expected_tables() -> None:
     assert set(Base.metadata.tables) == EXPECTED_TABLES
-    assert len(EXPECTED_TABLES) == 24
+    assert len(EXPECTED_TABLES) == 26
 
 
 def test_upgrade_downgrade_round_trip_is_clean(scratch_db_url: str) -> None:

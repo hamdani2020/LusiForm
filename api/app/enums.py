@@ -75,6 +75,25 @@ class DeploymentAction(StrEnum):
 
 
 class PlanStatus(StrEnum):
+    """`queued -> ready | failed`; `ready -> stale | superseded`. A plan's approval is a separate
+    row, so `approved` is kept for the schema but not used to mean "has an approval"."""
+
+    QUEUED = "queued"
     READY = "ready"
     APPROVED = "approved"
     SUPERSEDED = "superseded"
+    FAILED = "failed"
+    STALE = "stale"
+
+
+class RoleStatus(StrEnum):
+    """Trust check of one of the two sandbox roles."""
+
+    PENDING = "pending"
+    VERIFIED = "verified"
+    FAILED = "failed"
+
+
+class ApprovalPolicy(StrEnum):
+    ANY_CONSULTANT = "any_consultant"
+    PARTNER_ADMIN = "partner_admin"
