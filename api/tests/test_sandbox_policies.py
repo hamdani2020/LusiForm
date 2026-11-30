@@ -100,3 +100,24 @@ def test_the_terraform_snippet_creates_both_roles() -> None:
     )
     assert "AcmePlan" in text and "AcmeApply" in text
     assert text.count('resource "aws_iam_role"') == 2
+
+
+def test_the_account_variable_is_replaced_because_iam_refuses_it_in_an_arn() -> None:
+    docs = policies.apply_documents("startup", "1.0.0")
+    assert policies.ACCOUNT_VARIABLE in json.dumps([d.policy for d in docs])  # the template's form
+    for built in (
+        policies.for_account(docs, "123456789012"),
+        policies.for_account(policies.plan_documents(docs), "123456789012"),
+    ):
+        text = json.dumps([d.policy for d in built])
+        assert policies.ACCOUNT_VARIABLE not in text
+        assert "${" not in text
+        assert ":123456789012:" in text
+        for doc in built:
+            assert doc.characters <= policies.MAX_DOCUMENT_CHARACTERS
+
+
+@pytest.mark.parametrize("bad", ["", "1234", "12345678901x", "1234567890123"])
+def test_for_account_needs_a_twelve_digit_account(bad: str) -> None:
+    with pytest.raises(ValueError, match="12 digits"):
+        policies.for_account(policies.apply_documents("startup", "1.0.0"), bad)

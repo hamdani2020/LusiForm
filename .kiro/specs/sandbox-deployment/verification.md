@@ -17,6 +17,53 @@ account or a real `terraform plan` or `apply`.
 `test_project_list_meets_the_target_at_pilot_scale` failed once under load and passed alone and in
 the later full run. It is a timing test.
 
+## Live plan check (real AWS, plan only, nothing applied)
+
+`worker/tools/live_plan_check.py` ran against account 950224715972 (IAM user `nova`, us-east-1),
+creating only helpers: two S3 buckets, one secret, four managed policies and one read-only plan
+role. It created no apply role and ran no `terraform apply`. It removed every helper, and a
+separate query afterwards found none left. The final run passed.
+
+How to run it again (the account's keys stay in `~/.aws`, mounted read-only into a throwaway
+container; nothing is written to `.env`):
+
+```
+docker compose --profile sandbox run --rm --no-deps \
+  -v "$PWD/templates:/app/templates:ro" -v "$PWD/api:/app/api:ro" -v "$HOME/.aws:/root/.aws:ro" \
+  -e HOME=/root -e LIVE_EXPECT_ACCOUNT=<account id> --entrypoint sh plan-worker \
+  -c "unset AWS_ENDPOINT_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; python tools/live_plan_check.py"
+```
+
+**What it proved**
+
+- The real `VerifyHandler` and `PlanHandler` work end to end: real STS `AssumeRole` with the
+  external id read from Secrets Manager, real S3 reads and writes, real `terraform init` with the
+  baked provider mirror and the S3 backend, real `terraform plan -out`, `show -json`.
+- The read-only plan role is enough for `terraform plan` of the whole startup template: 51
+  resources to add, 0 to change, 0 to destroy, plan hash and state serial 0 reported, 88 s.
+  Nothing was written to the state bucket by a plan.
+- The plan role cannot write: `CreateVpc`, `CreateSecurityGroup`, `CreateInternetGateway` dry runs
+  all returned `UnauthorizedOperation`, while `DescribeVpcs` worked.
+- A wrong external id and an `lusiform-apply-*` session name cannot assume the plan role.
+
+**Defect found and fixed**
+
+IAM refuses `${aws:PrincipalAccount}` in the account part of an ARN (`The policy failed legacy
+parsing`). The template's `sandbox-policy.json` uses it throughout, so a partner could not have
+created either role from the setup view. Access Analyzer and `SimulateCustomPolicy` accept it, so
+only a real `CreatePolicy` showed it. The API now writes the partner's account id into the plan and
+apply documents when it builds the setup view (`policies.for_account`, tested). The vendored file
+still equals the template's. The template itself should use the account id (or `*`) in its next
+version.
+
+**Still not verified**
+
+- Apply, drift and teardown against AWS (task 12.1 is not complete: it needs the apply role).
+- The `state` profile on ECS. The check gave that profile static test keys; on Fargate the SDK has
+  to fall back to the task role from the container credentials endpoint. The failed run showed the
+  SDK does fall through to the instance/container providers, but this was not run on Fargate.
+- The `credential_source = EcsContainer` partner profile (the check used `Environment`).
+
 ## Approval, apply, destroy and the cross-account roles
 
 **Verified (by tests)**
@@ -54,11 +101,8 @@ the later full run. It is a timing test.
 
 **Not verified**
 
-- Real Terraform plan, apply and destroy, a real `AssumeRole` with an external id, S3 native
-  locking, the provider mirror in the `sandbox` image, ECS tasks. Task 12.1 (throwaway account)
-  was not run.
-- That the plan role's read-only permissions are enough for `terraform plan` to refresh every
-  resource the template creates. This needs a real plan.
+- Real Terraform apply and destroy, and ECS tasks. Task 12.1 is not complete (see the live plan
+  check above for the plan half, which ran).
 - That the `credential_source = EcsContainer` profile works inside Fargate for the provider.
 - Network egress (task 9.4, NFR 4): security groups allow HTTPS to any address. Restricting to AWS
   endpoints needs VPC endpoints and a domain-filtering firewall. Not done, task left open.

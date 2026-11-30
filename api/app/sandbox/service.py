@@ -196,7 +196,9 @@ def setup_view(
         apply_docs = policies.apply_documents(TEMPLATE, account.policy_template_version or "")
     except (SandboxAwsError, policies.PolicyUnavailable):
         raise Refusal(503, "UNAVAILABLE", "The setup details could not be read.") from None
-    plan_docs = policies.plan_documents(apply_docs)
+    # Derive the read-only subset first, then write the account into both sets.
+    plan_docs = policies.for_account(policies.plan_documents(apply_docs), account.aws_account_id)
+    apply_docs = policies.for_account(apply_docs, account.aws_account_id)
     plan_trust = policies.trust_policy(
         settings.plan_worker_role_arn, external_id, policies.PLAN_SESSION
     )

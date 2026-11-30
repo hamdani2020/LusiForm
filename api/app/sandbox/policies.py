@@ -63,6 +63,25 @@ def apply_documents(template: str, version: str) -> tuple[PolicyDocument, ...]:
     return tuple(PolicyDocument(d["name"], d["policy"]) for d in data["documents"])
 
 
+# The template's policy writes the account as this variable. IAM refuses it inside an ARN's account
+# segment ("The policy failed legacy parsing", found by the live plan check), so the partner's own
+# account id is written in when the policy is shown. The vendored file still equals the template's.
+ACCOUNT_VARIABLE = "${aws:PrincipalAccount}"
+
+
+def for_account(docs: tuple[PolicyDocument, ...], account_id: str) -> tuple[PolicyDocument, ...]:
+    """The documents with the partner's account id in place of `${aws:PrincipalAccount}`."""
+    if not re.fullmatch(r"\d{12}", account_id):
+        raise ValueError("an AWS account id is 12 digits")
+    return tuple(
+        PolicyDocument(
+            d.name,
+            json.loads(json.dumps(d.policy).replace(ACCOUNT_VARIABLE, account_id)),
+        )
+        for d in docs
+    )
+
+
 def _as_list(value: Any) -> list[str]:
     return [value] if isinstance(value, str) else list(value)
 
